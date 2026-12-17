@@ -246,7 +246,7 @@ struct GuidanceTests {
         let route = try #require(Sample.town())
         var late = 0
         for seed in 1...200 {
-            var guidance = Guidance(route: route), over: Double?
+            var guidance = Guidance(route: route, heading: 90), over: Double?
             for (metres, fix) in Sample.drive(route, speed: 1.5, seed: UInt64(seed)) {
                 let now = guidance.update(with: fix)
                 if over == nil, now.step == 1 { over = metres }

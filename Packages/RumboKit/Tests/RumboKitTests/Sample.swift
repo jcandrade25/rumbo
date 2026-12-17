@@ -55,9 +55,9 @@ enum Sample {
         ])
     }
 
-    /// The positions of a whole drive with the errors of a real GPS: they wander some metres and the course comes a
-    /// second late. At a red light the car waits 40 s: the errors go on, and there is no course. The same seed gives the
-    /// same drive.
+    /// The positions of a whole drive with the errors of a real GPS: they wander some metres, and the course comes a
+    /// second late and shakes more the slower the car goes. At a red light the car waits 40 s: the errors go on, and there
+    /// is no course. The same seed gives the same drive.
     static func drive(_ route: Route, speed: Double = 11, lane: Double = 0, light: Double? = nil, seed: UInt64) -> [(metres: Double, fix: Fix)] {
         var dice = Dice(state: seed), east = 3 * dice.normal(), north = 3 * dice.normal()
         var out: [(metres: Double, fix: Fix)] = [], metres = 0.0, red = light == nil ? 0 : 40
@@ -67,7 +67,7 @@ enum Sample {
             north = 0.9 * north + 1.3 * dice.normal()
             var place = Geometry.offset(here.coordinate, bearing: here.bearing + 90, by: lane)
             place = Geometry.offset(Geometry.offset(place, bearing: 90, by: east), bearing: 0, by: north)
-            let course = (before.bearing + 4 * dice.normal() + 360).truncatingRemainder(dividingBy: 360)
+            let course = (before.bearing + (2 + 30 / speed) * dice.normal() + 360).truncatingRemainder(dividingBy: 360)
             let waits = red > 0 && metres >= light!
             out.append((metres, Fix(place, accuracy: 8, speed: waits ? 0 : speed, course: waits ? nil : course, time: Double(out.count))))
             if waits { red -= 1 } else { metres += speed }

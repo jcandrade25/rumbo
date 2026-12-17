@@ -78,7 +78,7 @@ public struct Guidance: Sendable {
     private var strikes = 0
     private var lastTime: Double?
     /// Where the car was heading when it last moved. Waiting at a red light it still looks that way.
-    private var heading: Double?
+    public private(set) var heading: Double?
     /// The car has been on the route at least once.
     private var joined = false
 
@@ -86,7 +86,11 @@ public struct Guidance: Sendable {
     static let passed = 5.0
     static let arrival = 30.0
 
-    public init(route: Route, heading: Double? = nil) { self.route = route }
+    /// `heading` is where the car was heading when it last moved, if that is known: standing still, the GPS does not tell.
+    public init(route: Route, heading: Double? = nil) {
+        self.route = route
+        self.heading = heading
+    }
 
     public mutating func update(with fix: Fix) -> TripProgress {
         guard RoutePolicy.trusts(accuracy: fix.accuracy) else { return progress(.unclear, away: 0) }
