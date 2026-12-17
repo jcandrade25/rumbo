@@ -102,6 +102,7 @@ moment map "MAP car drawn" 6 -look day; shot external map-day
 moment places "MAP car drawn" 10; shot external places
 moment fuel "MAP car drawn" 14; shot external near
 moment sea "MAP car" 20; shot external nothing-near
+moment nowhere "MAP car" 10; shot external nowhere
 moment search "MAP car drawn" 10; shot external search
 moment choose "DEMO choosing" 8; shot external choose
 for ahead in 0 700 2600; do

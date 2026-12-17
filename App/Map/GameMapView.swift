@@ -284,8 +284,12 @@ final class GameMapView: UIView, ObservableObject {
             let zoom = DrivingCamera.zoom(speed: store.fix?.speed ?? 0, toTurn: store.progress?.toStep, nudge: nudge, wider: screen == .car ? 1.2 : 0.7)
             return Shot(center: pose.coordinate, zoom: zoom, pitch: flat ? 0 : DrivingCamera.pitch, heading: pose.bearing, insets: insets)
         }
-        return Shot(center: pose.coordinate, zoom: (screen == .car ? 14.8 : 15.2) + nudge, pitch: flat ? 0 : 48, heading: turns ? pose.bearing : 0,
-                    insets: screen == .car ? free : .zero)
+        return around(pose.coordinate, heading: turns ? pose.bearing : 0)
+    }
+
+    /// The map of a place, when there is no trip.
+    private func around(_ center: Coordinate, heading: Double = 0) -> Shot {
+        Shot(center: center, zoom: (screen == .car ? 14.8 : 15.2) + nudge, pitch: flat ? 0 : 48, heading: heading, insets: screen == .car ? free : .zero)
     }
 
     /// Where the camera is, also after being moved by hand.
@@ -352,7 +356,7 @@ final class GameMapView: UIView, ObservableObject {
     }
 
     private func placeCar() {
-        cursor.isHidden = !(screen == .phone && idle && still == nil && glide.pose != nil)
+        cursor.isHidden = !(screen == .phone && idle && still == nil)
         cursor.center = middle
         guard let pose = glide.pose, map.style != nil else { return car.isHidden = true }
         let point = map.convert(pose.coordinate.location, toPointTo: self)
@@ -367,6 +371,8 @@ final class GameMapView: UIView, ObservableObject {
         super.layoutSubviews()
         guard bounds.size != laidOut else { return }
         laidOut = bounds.size
+        // Until there is a position: where iOS last knew the iPhone to be, or the country.
+        if !placed { place(store.location.last.map { around($0) } ?? Shot()) }
         changeScene()
     }
 
@@ -378,7 +384,7 @@ final class GameMapView: UIView, ObservableObject {
     // MARK: Moved by hand
 
     func zoom(by steps: Double) {
-        if following, still == nil {
+        if following, still == nil, glide.pose != nil {
             nudge = min(max(nudge + steps, -4), 2)
             wake()
         } else {

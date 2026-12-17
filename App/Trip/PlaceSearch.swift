@@ -29,10 +29,10 @@ enum PlaceSearch {
         return try await read(MKLocalSearch(request: request), near: here)
     }
 
-    private static func read(_ search: MKLocalSearch, near here: Coordinate?) async throws -> [Place] {
+    private static func read(_ search: @autoclosure @MainActor () -> MKLocalSearch, near here: Coordinate?) async throws -> [Place] {
         let items: [MKMapItem]
         do {
-            items = try await search.start().mapItems
+            items = try await insisting { try await search().start().mapItems }
         } catch let error as MKError where error.code == .placemarkNotFound {
             return []
         }

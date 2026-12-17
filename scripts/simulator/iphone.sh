@@ -25,4 +25,10 @@ open_app astray; until_wrote LOST 120 || miss; sleep 1; shot internal astray-not
 until_wrote REROUTED 60 || miss; sleep 5; shot internal rerouted
 open_app island; until_wrote REFUSED 60 || miss; shot internal notice
 open_app arrive; until_wrote ARRIVED 90 || miss; sleep 4; shot internal arrived
+# Before there is a position, without the permission for it, and the first time of all, when iOS asks.
+allow() {
+  twice 120 xcrun simctl privacy "$UDID" "$1" location "$BUNDLE"
+  open_app nowhere; until_wrote "MAP phone drawn" 60; sleep 6; shot internal "$2"
+}
+allow grant nowhere; allow revoke refused; allow reset first
 done_all

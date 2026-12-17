@@ -34,6 +34,17 @@ struct Failure: Error {
     }
 }
 
+/// Asks once more when the connection dropped in the middle, as Apple advises (Technical Q&A QA1941).
+@MainActor
+func insisting<T>(_ question: @MainActor () async throws -> T) async throws -> T {
+    do {
+        return try await question()
+    } catch let error as NSError where error.domain == NSURLErrorDomain && error.code == NSURLErrorNetworkConnectionLost {
+        Diagnostics.log("ASKED again")
+        return try await question()
+    }
+}
+
 /// Gives up on an answer that takes too long, without waiting for it.
 @MainActor
 func within<T: Sendable>(_ seconds: Double, else failure: Failure, _ work: @escaping @MainActor () async throws -> T) async throws -> T {

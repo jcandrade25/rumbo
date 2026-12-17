@@ -10,6 +10,8 @@ final class LocationSource: NSObject {
     var onAccess: ((Access) -> Void)?
     /// There has been a position since it last began to listen, so that one is where the iPhone is now.
     private(set) var fresh = false
+    /// Where iOS last knew the iPhone to be, maybe some time ago.
+    var last: Coordinate? { manager.location.map { Coordinate($0.coordinate) } }
     private let manager = CLLocationManager()
     private var listening = false
     private var watching = false

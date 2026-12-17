@@ -7,7 +7,7 @@ import RumboKit
 final class Demo {
     static let shared = Demo()
     /// map, card, fuel, places, trips, search, settings, choose, drive, arrive, astray (it takes another way than the
-    /// chosen one), island (where no road goes) or sea (with nothing near).
+    /// chosen one), island (where no road goes), sea (with nothing near) or nowhere (there is no position yet).
     nonisolated static let stage = UserDefaults.standard.string(forKey: "RumboDemo")
 
     /// In Cartagena: next to the Centro Histórico, and the hospital at the other end of Bocagrande.
@@ -68,6 +68,7 @@ final class Demo {
     func start() {
         guard let stage = Self.stage else { return }
         Diagnostics.log("STAGE \(stage)")
+        guard stage != "nowhere" else { return }
         NavigationStore.shared.location.stand(at: stage == "sea" ? Coordinate(12, -78) : Self.beginning, course: 200)
         if stage == "island" {
             Task {

@@ -14,7 +14,7 @@ enum AppleRoutes {
         request.highwayPreference = Preferences.avoidsHighways ? .avoid : .any
         // Without a connection it may take a minute to say so.
         let routes = try await within(20, else: .offline) {
-            try await MKDirections(request: request).calculate().routes.compactMap(read)
+            try await insisting { try await MKDirections(request: request).calculate().routes.compactMap(read) }
         }.sorted { $0.time < $1.time }
         guard !routes.isEmpty else { throw Failure.noRoute }
         return Array(routes.prefix(3))
