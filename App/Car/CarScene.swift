@@ -21,7 +21,8 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
     private var shown = Shown()
     private var panning = false, dragged = CGPoint.zero
     private var telling: Task<Void, Never>?, looking: Task<Void, Never>?
-    private var found: [Place] = []
+    /// What the search found, and why when it found nothing.
+    private var found: [Place] = [], nothing = ""
 
     func templateApplicationScene(_ scene: CPTemplateApplicationScene, didConnect interfaceController: CPInterfaceController, to window: CPWindow) {
         Diagnostics.log("CAR connected, \(Int(window.bounds.width))x\(Int(window.bounds.height)) at \(window.screen.scale)x")
@@ -191,12 +192,17 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
             shown.turn = now
             shown.paused = nil
             let next = route.steps.indices.contains(index + 1) && route.steps[index + 1].at - route.steps[index].at < 500 ? [route.steps[index + 1]] : []
-            // On a low screen a tall card takes the place of the arrival: three lines of words, or two with the turn after it.
-            let low = (map?.bounds.height ?? 0) < 300, letters = low ? (next.isEmpty ? 44 : 30) : Int.max
-            session.upcomingManeuvers = ([route.steps[index]] + next).map {
-                let turn = turn($0, on: route, side: low ? 34 : 50, letters: letters)
+            let low = (map?.bounds.height ?? 0) < 300
+            session.upcomingManeuvers = ([route.steps[index]] + next).enumerated().map { place, step in
+                let turn = turn(step, on: route, side: low ? 34 : 50) { words in
+                    // On a low screen a tall card takes the place of the arrival: three lines of words, or two with the turn
+                    // after it, which has a small one for itself.
+                    if !low { return true }
+                    return place == 0 ? Self.fits(words, .systemFont(ofSize: 14, weight: .semibold), width: 134, lines: next.isEmpty ? 3 : 2)
+                        : Self.fits(words, .systemFont(ofSize: 12), width: 120, lines: 1)
+                }
                 // Without it CarPlay writes the words where the distance goes, and the distance then takes their place.
-                turn.initialTravelEstimates = estimates(to: $0, in: trip)
+                turn.initialTravelEstimates = estimates(to: step, in: trip)
                 return turn
             }
         }
@@ -214,12 +220,13 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
 
     // MARK: Alerts
 
-    private enum Message: Equatable { case notice(String), looking(Place), arrived(Place) }
+    private enum Message: Equatable { case notice(String, String), looking(Place), arrived(Place) }
 
     /// Tells over the map what there is to tell. CarPlay takes one alert at a time, and none while there is another, so
     /// each waits until the one before has gone.
     private func tell() {
-        let now = (store.notice?.inCar).map(Message.notice) ?? store.asking.map(Message.looking) ?? store.arrived.map(Message.arrived)
+        let notice = store.notice.flatMap { notice in notice.inCar.map { Message.notice(notice.title, $0) } }
+        let now = notice ?? store.asking.map(Message.looking) ?? store.arrived.map(Message.arrived)
         guard now != shown.message else { return }
         shown.message = now
         let before = telling
@@ -230,7 +237,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
             if case .looking = now { try? await Task.sleep(for: .milliseconds(700)) }
             guard !Task.isCancelled, let base else { return }
             if base.currentNavigationAlert != nil {
-                _ = try? await within(2, else: Failure("")) { await base.dismissNavigationAlert(animated: false) }
+                _ = try? await within(2, else: .offline) { await base.dismissNavigationAlert(animated: false) }
             }
             if !Task.isCancelled, let now { base.present(navigationAlert: alert(now), animated: true) }
         }
@@ -239,12 +246,12 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
     private func alert(_ message: Message) -> CPNavigationAlert {
         let title: String, detail: String, picture: String, button: String, seconds: TimeInterval
         switch message {
-        case .notice(let words): (title, detail, picture, button, seconds) = (words, "", "warning", "Listo", 0)
+        case .notice(let words, let more): (title, detail, picture, button, seconds) = (words, more, "warning", "Listo", 0)
         case .looking(let place): (title, detail, picture, button, seconds) = ("Buscando la ruta", place.name, "route", "Cancelar", 0)
         case .arrived(let place): (title, detail, picture, button, seconds) = ("¡Llegaste!", place.name, "arrive", "Listo", 10)
         }
         // With zero it stays until what it tells is over.
-        return CPNavigationAlert(titleVariants: [title], subtitleVariants: detail.isEmpty ? [] : [detail], image: badge(picture),
+        return CPNavigationAlert(titleVariants: [title], subtitleVariants: [detail], image: badge(picture),
                                  primaryAction: CPAlertAction(title: button, style: .default) { [weak self] _ in self?.heard(message) }, secondaryAction: nil, duration: seconds)
     }
 
@@ -256,9 +263,14 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         }
     }
 
-    private func turn(_ step: Step, on route: Route, side: CGFloat, letters: Int) -> CPManeuver {
+    private static func fits(_ words: String, _ font: UIFont, width: CGFloat, lines: CGFloat) -> Bool {
+        let room = CGSize(width: width, height: .greatestFiniteMagnitude)
+        return (words as NSString).boundingRect(with: room, options: .usesLineFragmentOrigin, attributes: [.font: font], context: nil).height < font.lineHeight * (lines + 0.5)
+    }
+
+    private func turn(_ step: Step, on route: Route, side: CGFloat, that fits: (String) -> Bool) -> CPManeuver {
         let turn = CPManeuver(), picture = TurnArt.tile(step, on: route, side: 50, scale: scale)
-        turn.instructionVariants = step.variants(longest: letters)
+        turn.instructionVariants = step.variants(that: fits)
         turn.dashboardInstructionVariants = step.variants()
         turn.notificationInstructionVariants = step.variants()
         turn.symbolImage = TurnArt.tile(step, on: route, side: side, scale: scale)
@@ -325,7 +337,9 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
                 places = try await PlaceSearch.nearby(kind, try await store.position())
                 list.emptyViewTitleVariants = ["No hay nada cerca"]
             } catch {
-                list.emptyViewTitleVariants = [(error as? Failure)?.inCar ?? "Sin conexión para buscar"]
+                let failure = Failure(error)
+                list.emptyViewTitleVariants = [failure.title]
+                list.emptyViewSubtitleVariants = [failure.inCar]
             }
             list.updateSections(places.isEmpty ? [] : [CPListSection(items: places.prefix(12).map(item))])
         }
@@ -334,7 +348,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
     private func showSearch() {
         let search = CPSearchTemplate()
         search.delegate = self
-        found = []
+        (found, nothing) = ([], "Escribe un lugar")
         open(search, "the search")
     }
 
@@ -427,8 +441,12 @@ extension CarScene: CPSearchTemplateDelegate {
         looking = Task {
             try? await Task.sleep(for: .milliseconds(300))
             let words = searchText.trimmingCharacters(in: .whitespaces)
-            if !Task.isCancelled, words.count > 1 { found = (try? await PlaceSearch.find(words, near: store.fix?.coordinate)) ?? [] }
-            completionHandler(words.count > 1 ? found.prefix(12).map(item) : [])
+            var places: [Place] = [], why = "No encontré nada con ese nombre"
+            if !Task.isCancelled, words.count > 1 {
+                do { places = try await PlaceSearch.find(words, near: store.fix?.coordinate) } catch { why = Failure(error).title }
+            }
+            if !Task.isCancelled { (found, nothing) = (places, why) }
+            completionHandler(places.prefix(12).map(item))
         }
     }
 
@@ -439,7 +457,7 @@ extension CarScene: CPSearchTemplateDelegate {
 
     func searchTemplateSearchButtonPressed(_ searchTemplate: CPSearchTemplate) {
         let list = CPListTemplate(title: "Resultados", sections: [CPListSection(items: found.prefix(12).map(item))])
-        list.emptyViewTitleVariants = ["No encontré nada con ese nombre"]
+        list.emptyViewTitleVariants = [nothing]
         open(list, "the results")
     }
 }

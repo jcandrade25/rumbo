@@ -12,21 +12,12 @@ enum AppleRoutes {
         request.requestsAlternateRoutes = several
         request.tollPreference = Preferences.avoidsTolls ? .avoid : .any
         request.highwayPreference = Preferences.avoidsHighways ? .avoid : .any
-        do {
-            // Without a connection it may take a minute to say so.
-            let routes = try await within(20, else: Failure("Sin conexión para buscar la ruta")) {
-                try await MKDirections(request: request).calculate().routes.compactMap(read)
-            }.sorted { $0.time < $1.time }
-            guard !routes.isEmpty else { throw Failure("No hay ruta por carro hasta allá") }
-            return Array(routes.prefix(3))
-        } catch let error as MKError {
-            Diagnostics.log("ROUTE refused: \(error.code.rawValue) \(error.localizedDescription)")
-            switch error.code {
-            case .directionsNotFound, .placemarkNotFound: throw Failure("No hay ruta por carro hasta allá")
-            case .loadingThrottled: throw Failure("Muchas rutas seguidas. Espera un momento")
-            default: throw Failure("Sin conexión para buscar la ruta")
-            }
-        }
+        // Without a connection it may take a minute to say so.
+        let routes = try await within(20, else: .offline) {
+            try await MKDirections(request: request).calculate().routes.compactMap(read)
+        }.sorted { $0.time < $1.time }
+        guard !routes.isEmpty else { throw Failure.noRoute }
+        return Array(routes.prefix(3))
     }
 
     private static func read(_ route: MKRoute) -> Route? {

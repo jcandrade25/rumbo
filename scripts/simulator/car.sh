@@ -116,7 +116,7 @@ moment astray LOST 1; shot external astray-notice 1 6; sleep 5; shot external as
 until_wrote REROUTED 60 || miss; sleep 5; shot external rerouted
 
 # Something that went wrong. It leaves by itself after 6 s.
-moment island "ROUTE refused" 1; shot external notice 1 6
+moment island REFUSED 1; shot external notice 1 6
 
 # A trip ended by hand.
 moment drive "DEMO driving" 4 -RumboAhead 700

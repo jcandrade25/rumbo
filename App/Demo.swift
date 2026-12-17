@@ -54,7 +54,7 @@ final class Demo {
     func refuse() throws {
         guard refusals > 0 else { return }
         refusals -= 1
-        throw Failure("Sin conexión para buscar la ruta")
+        throw Failure.offline
     }
 
     func carReady(_ car: CarScene) {

@@ -15,7 +15,7 @@ struct MapScreen: View {
             }
             VStack(alignment: .leading, spacing: 10) {
                 Spacer()
-                if store.access == .refused { LocationHelp() }
+                if store.access == .refused || store.access == .vague { LocationHelp(vague: store.access == .vague) }
                 if let place = browse.card {
                     PlaceCard(browse: browse, place: place)
                 } else {
@@ -73,7 +73,7 @@ struct MapScreen: View {
     private func setDestination() {
         if let here = store.fix?.coordinate, Geometry.distance(here, map.aim) < 40 {
             Touch.play("back")
-            store.tell(NavigationStore.Notice(text: "Mueve el mapa hasta el lugar y vuelve a tocar FIJAR DESTINO"))
+            store.tell(NavigationStore.Notice(title: "Mueve el mapa", detail: "Ponlo en el lugar y vuelve a tocar FIJAR DESTINO"))
         } else {
             browse.go(to: map.spot(at: map.aim))
         }
@@ -99,13 +99,16 @@ struct MapScreen: View {
 }
 
 private struct LocationHelp: View {
+    var vague: Bool
+
     var body: some View {
         HStack(spacing: 12) {
             Icon("warning", 24).foregroundStyle(Color.amber)
-            Text("Sin permiso de ubicación no puedo mostrarte ni guiarte.").font(Theme.font(.text, 15)).foregroundStyle(Color.bright)
+            Text(vague ? "Con la ubicación aproximada no puedo guiarte. Activa la exacta." : "Sin permiso de ubicación no puedo mostrarte ni guiarte.")
+                .font(Theme.font(.text, 15)).foregroundStyle(Color.bright)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
-            WordButton(title: "AJUSTES", colour: .amber) {
+            WordButton(title: "PERMITIR", colour: .amber) {
                 if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
             }
         }

@@ -160,7 +160,8 @@ struct SearchScreen: View {
         } catch {
             guard !Task.isCancelled else { return }
             found = []
-            message = "Sin conexión para buscar"
+            let failure = Failure(error)
+            message = "\(failure.title). \(failure.detail)"
         }
     }
 }

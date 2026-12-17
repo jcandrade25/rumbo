@@ -46,13 +46,14 @@ extension Step {
         return exit.isEmpty || !turn.action.contains("la salida") ? turn.short : "Salida \(exit)"
     }
 
-    /// What a card with room for so many letters may say: the car shows the longest one that fits.
-    public func variants(longest: Int = .max) -> [String] {
+    /// What a card may say, the best first. With `fits`, the first one that fits in it and, in case there was less room, the
+    /// shorter ones: of all that it gets, the car shows the longest that it can.
+    public func variants(that fits: (String) -> Bool = { _ in true }) -> [String] {
         let roads = Words.forms(road)
         let ontos = onto.isEmpty ? [] : onto.hasSuffix(road) ? roads.map { String(onto.dropLast(road.count)) + $0 } : [onto]
         let all = ontos.map { "\(action) \($0)" } + ontos.map(\.startingHigh) + [action] + (road.isEmpty ? [] : roads) + [short].compactMap { $0 }
-        let fit = all.filter { $0.count <= longest }
-        return fit.isEmpty ? [all.min { $0.count < $1.count } ?? action] : fit
+        let best = all.first(where: fits) ?? all.min { $0.count < $1.count } ?? action
+        return [best] + all.filter { $0.count < best.count }
     }
 }
 

@@ -16,10 +16,14 @@ struct RootView: View {
             }
             if store.asking != nil { Planning() }
             if let notice = store.notice {
-                Text(notice.text).font(Theme.font(.text, 17)).foregroundStyle(Color.bright).multilineTextAlignment(.center)
-                    .padding(.horizontal, 18).padding(.vertical, 13).card()
-                    .padding(.horizontal, 24).frame(maxHeight: .infinity, alignment: .center)
-                    .transition(.opacity).allowsHitTesting(false)
+                VStack(spacing: 3) {
+                    Text(notice.title).font(Theme.font(.bold, 19)).foregroundStyle(Color.bright)
+                    Text(notice.detail).font(Theme.font(.text, 16)).foregroundStyle(Color.soft)
+                }
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 18).padding(.vertical, 13).card()
+                .padding(.horizontal, 24).frame(maxHeight: .infinity, alignment: .center)
+                .transition(.opacity).allowsHitTesting(false)
             }
         }
         .animation(.easeOut(duration: 0.2), value: store.phase)

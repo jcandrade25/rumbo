@@ -77,14 +77,19 @@ final class Browse: ObservableObject {
         let here = map.following ? NavigationStore.shared.fix?.coordinate ?? map.aim : map.aim
         loading = true
         Task {
-            let found = try? await PlaceSearch.nearby(kind, here)
+            var found: [Place] = [], notice = NavigationStore.Notice(title: kind.title, detail: "No encontré nada por aquí cerca")
+            do {
+                found = try await PlaceSearch.nearby(kind, here)
+            } catch {
+                let failure = Failure(error)
+                notice = NavigationStore.Notice(title: failure.title, detail: failure.detail)
+            }
             guard mine == ticket else { return }
             loading = false
-            map.found = found ?? []
-            if found?.isEmpty != false {
-                self.kind = nil
-                NavigationStore.shared.tell(found == nil ? "Sin conexión para buscar" : "No encontré nada en \(kind.title) por aquí")
-            }
+            map.found = found
+            guard found.isEmpty else { return }
+            self.kind = nil
+            NavigationStore.shared.tell(notice)
         }
     }
 

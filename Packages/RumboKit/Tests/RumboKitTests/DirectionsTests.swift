@@ -83,10 +83,12 @@ struct DirectionsTests {
         let all = ["Gira a la izquierda por la Avenida San Martín", "Gira a la izquierda por la Av. San Martín", "Por la Avenida San Martín",
                    "Por la Av. San Martín", "Gira a la izquierda", "Avenida San Martín", "Av. San Martín"]
         #expect(step.variants() == all)
-        #expect(step.variants(longest: 44) == Array(all[1...]))
-        #expect(step.variants(longest: 22) == Array(all[3...]))
-        #expect(step.variants(longest: 5) == ["Av. San Martín"]) // the shortest, when none fits
-        #expect(Directions.step("Da vuelta a la izquierda").variants(longest: 5) == ["Gira a la izquierda"])
+        #expect(step.variants { $0.count <= 44 } == Array(all[1...]))
+        #expect(step.variants { $0.count <= 22 } == Array(all[3...]))
+        #expect(step.variants { $0.count <= 5 } == ["Av. San Martín"]) // the shortest, when none fits
+        #expect(Directions.step("Da vuelta a la izquierda").variants { $0.count <= 5 } == ["Gira a la izquierda"])
+        // The arrow already tells the turn, so without room for both the road goes first, also when it is the shorter one.
+        #expect(Directions.step("Da una vuelta amplia a la derecha por Calle 30A").variants { $0.count <= 30 } == ["Por la Calle 30A", "Calle 30A"])
         // Nothing to shorten.
         #expect(Directions.step("Da vuelta a la derecha por Calle 4").variants() == ["Gira a la derecha por la Calle 4", "Por la Calle 4", "Gira a la derecha", "Calle 4"])
     }
@@ -94,8 +96,8 @@ struct DirectionsTests {
     /// On the small line of the turn after, "Gira levemente a la derecha" came out as "Gira levemente a la…".
     @Test func aLongTurnHasAShortWay() {
         #expect(Directions.step("Da una vuelta amplia a la derecha").variants() == ["Gira levemente a la derecha", "Leve a la derecha"])
-        #expect(Directions.step("Da una vuelta amplia a la derecha").variants(longest: 30) == ["Gira levemente a la derecha", "Leve a la derecha"])
-        #expect(Directions.step("En la glorieta, toma la tercera salida").variants(longest: 30) == ["Glorieta, 3.ª salida"])
+        #expect(Directions.step("Da una vuelta amplia a la derecha").variants { $0.count <= 30 } == ["Gira levemente a la derecha", "Leve a la derecha"])
+        #expect(Directions.step("En la glorieta, toma la tercera salida").variants { $0.count <= 30 } == ["Glorieta, 3.ª salida"])
         #expect(Directions.step("Da una vuelta amplia a la derecha por Calle 4").variants().last == "Leve a la derecha")
         // Of the turns that name no road, all have something for a line of 22 letters.
         for turn in Turn.allCases {

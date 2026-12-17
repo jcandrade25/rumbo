@@ -45,9 +45,10 @@ final class NavigationStore: ObservableObject {
         fileprivate(set) var selected = 0
     }
 
-    /// The car has its own words: there nobody may be asked to pick up the iPhone. Nil is nothing for the car.
+    /// The car has its own detail: there nobody may be asked to pick up the iPhone. Nil is nothing for the car.
     struct Notice: Equatable {
-        var text: String
+        var title: String
+        var detail: String
         var inCar: String?
     }
 
@@ -104,20 +105,15 @@ final class NavigationStore: ObservableObject {
 
     /// Where the iPhone is now. It waits a little for a good position, and then takes one that is not too bad.
     func position() async throws -> Coordinate {
-        if access == .refused { throw Failure("Falta el permiso de ubicación: Ajustes, Rumbo, Ubicación", inCar: "Falta el permiso de ubicación") }
+        if access == .refused { throw Failure("Falta la ubicación", "Toca PERMITIR en el mapa", inCar: "Rumbo no tiene permiso") }
         for left in (0..<50).reversed() {
             if let fix, location.fresh, fix.accuracy <= (left > 0 ? 100 : 1000) { return fix.coordinate }
             try await Task.sleep(for: .milliseconds(100))
         }
-        throw access == .vague ? Self.vague : Failure("Todavía no sé dónde estás. Intenta en un momento")
+        throw access == .vague ? Failure("Ubicación aproximada", "Toca PERMITIR en el mapa", inCar: "Rumbo necesita la exacta") : Failure("No sé dónde estás", "Intenta en un momento")
     }
 
-    private static let vague = Failure("Activa la ubicación exacta: Ajustes, Rumbo, Ubicación", inCar: "La ubicación exacta está apagada")
-
-    private func changed(_ access: LocationSource.Access) {
-        self.access = access
-        if access == .vague { tell(Self.vague) }
-    }
+    private func changed(_ access: LocationSource.Access) { self.access = access }
 
     // MARK: Choosing a route
 
@@ -177,7 +173,7 @@ final class NavigationStore: ObservableObject {
         location.guide(true)
         lookAtTheClock()
         Diagnostics.log("TRIP starts")
-        if rehearsed { tell("Viaje de ensayo: la posición no es real") }
+        if rehearsed { tell("Viaje de ensayo", "La posición no es real") }
         if let fix { received(fix) }
     }
 
@@ -199,11 +195,11 @@ final class NavigationStore: ObservableObject {
         if muted { VoicePlayer.shared.stop() }
     }
 
-    func tell(_ text: String, kept: Bool = false) { tell(Notice(text: text, inCar: text), kept: kept) }
+    func tell(_ title: String, _ detail: String, kept: Bool = false) { tell(Notice(title: title, detail: detail, inCar: detail), kept: kept) }
 
     func tell(_ error: any Error) {
-        let failure = error as? Failure ?? Failure("Algo falló. Intenta otra vez")
-        tell(Notice(text: failure.text, inCar: failure.inCar))
+        let failure = Failure(error)
+        tell(Notice(title: failure.title, detail: failure.detail, inCar: failure.inCar))
     }
 
     /// `kept` waits until somebody has the map in front.
@@ -246,7 +242,7 @@ final class NavigationStore: ObservableObject {
         cancel()
         end()
         // Without a word: the iPhone may be in a pocket by now. Whoever opens the app later sees what happened.
-        if left <= Parking.near { arrived = trip.place } else { tell("Cerré el viaje: el carro llevaba rato quieto", kept: true) }
+        if left <= Parking.near { arrived = trip.place } else { tell("Cerré el viaje", "El carro llevaba rato quieto", kept: true) }
         Diagnostics.log("TRIP ends parked, \(Int(left)) m before the end")
     }
 
@@ -312,9 +308,9 @@ final class NavigationStore: ObservableObject {
                 guard !Task.isCancelled, trip != nil else { return }
                 trip?.rerouting = false
                 guard tells else { return }
-                let words = "\((error as? Failure)?.text ?? "No se pudo recalcular"). Sigo con la ruta de antes"
-                tell(words)
-                VoicePlayer.shared.say(words) // nobody may be looking
+                let title = Failure(error).title, detail = "Sigo con la ruta de antes"
+                tell(title, detail)
+                VoicePlayer.shared.say("\(title). \(detail)") // nobody may be looking
             }
         }
     }
