@@ -10,7 +10,7 @@ struct RoutesPanel: View {
             HStack(spacing: 14) {
                 Badge(picture: store.destination?.picture ?? "place", size: 42)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(store.destination?.name ?? "").font(Theme.font(.bold, 21)).foregroundStyle(Color.bright).lineLimit(1)
+                    Text(store.destination?.name ?? "").font(Theme.font(.bold, 21)).foregroundStyle(Color.bright).lineLimit(2)
                     Text(store.destination?.detail ?? "").font(Theme.font(.text, 15)).foregroundStyle(Color.soft).lineLimit(1)
                 }
                 Spacer(minLength: 4)

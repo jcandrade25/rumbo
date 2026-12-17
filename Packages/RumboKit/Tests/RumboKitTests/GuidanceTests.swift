@@ -139,6 +139,86 @@ struct GuidanceTests {
         let onward = guidance.update(with: Sample.fix(route, 530, time: 5))
         #expect(abs(onward.driven - 530) < 2)
     }
+
+    /// In the left lane the GPS may put the car nearer the other half of the avenue, the one it will come back along.
+    @Test func doesNotSkipAUTurn() throws {
+        let route = try #require(Sample.avenue(back: 700))
+        var guidance = Guidance(route: route)
+        for second in 0...40 {
+            let metres = 300 + Double(second) * 10, now = guidance.update(with: Sample.fix(route, metres, aside: -8, time: Double(second)))
+            #expect(abs(now.driven - metres) < 3)
+            #expect(now.step == 0)
+        }
+    }
+
+    @Test func doesNotArriveAcrossTheAvenue() throws {
+        let route = try #require(Sample.avenue(back: 150))
+        var guidance = Guidance(route: route)
+        for second in 0...38 {
+            let metres = 400 + Double(second) * 10
+            #expect(guidance.update(with: Sample.fix(route, metres, aside: -8, time: Double(second))).status == .onRoute, "at \(metres) m")
+        }
+        for second in 39...55 {
+            if guidance.update(with: Sample.fix(route, 400 + Double(second) * 10, time: Double(second))).status == .arrived { return }
+        }
+        Issue.record("never arrived")
+    }
+
+    @Test func drivingBackAlongTheRouteIsNoticed() throws {
+        let route = try #require(Sample.town())
+        var guidance = Guidance(route: route)
+        _ = guidance.update(with: Sample.fix(route, 300, time: 0))
+        var last = TripProgress.Status.onRoute
+        for second in 1...3 {
+            var fix = Sample.fix(route, 300 - Double(second) * 10, aside: 3, time: Double(second))
+            fix.course = 270
+            last = guidance.update(with: fix).status
+        }
+        #expect(last == .lost)
+    }
+
+    /// With a poor signal the position may fall anywhere, the destination included.
+    @Test func aPoorPositionMovesNothing() throws {
+        let route = try #require(Sample.town())
+        var guidance = Guidance(route: route)
+        let before = guidance.update(with: Sample.fix(route, 600, time: 0))
+        let after = guidance.update(with: Sample.fix(route, 790, accuracy: 100, time: 1))
+        #expect(after.status != .arrived)
+        #expect(after.driven == before.driven)
+        #expect(after.step == before.step)
+    }
+
+    /// The car is parked and its driver walks away with the iPhone.
+    @Test func aWalkIsNotAWrongTurn() throws {
+        let route = try #require(Sample.town())
+        var guidance = Guidance(route: route)
+        _ = guidance.update(with: Sample.fix(route, 600, time: 0))
+        for second in 1...90 {
+            #expect(guidance.update(with: Sample.fix(route, 600, aside: 20 + Double(second), speed: 1.4, time: Double(second))).status != .lost)
+        }
+    }
+
+    /// Whole drives with the errors of a real GPS: the route is never lost nor skipped, and the car arrives once.
+    @Test func followsEveryShapeOfRoad() throws {
+        let roads = try [("town", #require(Sample.town()), 0.0), ("avenue", #require(Sample.avenue(back: 700)), -3.3), ("avenue, near", #require(Sample.avenue(back: 150)), -3.3),
+                         ("roundabout", #require(Sample.roundabout()), 1.5), ("ramp", #require(Sample.ramp()), 1.5)]
+        for (name, route, lane) in roads {
+            var lost = 0, skipped = 0, early = 0, never = 0
+            for seed in 1...200 {
+                var guidance = Guidance(route: route), worst = 0.0, arrived: Double?, strayed = false
+                for (metres, fix) in Sample.drive(route, lane: lane, seed: UInt64(seed)) {
+                    let now = guidance.update(with: fix)
+                    if now.status == .arrived { arrived = metres; break }
+                    if now.status == .lost { strayed = true }
+                    worst = max(worst, abs(now.driven - metres))
+                }
+                if strayed { lost += 1 }
+                if worst > 60 { skipped += 1 }
+                if let arrived { if arrived < route.length - 60 { early += 1 } } else { never += 1 }
+            }
+            #expect([lost, skipped, early, never] == [0, 0, 0, 0], "\(name), out of 200: lost, skipped, early and never")
+        }
+    }
 }
 
 struct GlideTests {
