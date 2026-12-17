@@ -41,7 +41,9 @@ extension Step {
 
     /// What a card with room for so many letters may say: the car shows the longest one that fits.
     public func variants(longest: Int = .max) -> [String] {
-        let all = onto.isEmpty ? [action] : ["\(action) \(onto)", onto.startingHigh, action] + (road.isEmpty ? [] : [road])
+        let roads = Words.forms(road)
+        let ontos = onto.isEmpty ? [] : onto.hasSuffix(road) ? roads.map { String(onto.dropLast(road.count)) + $0 } : [onto]
+        let all = ontos.map { "\(action) \($0)" } + ontos.map(\.startingHigh) + [action] + (road.isEmpty ? [] : roads)
         let short = all.filter { $0.count <= longest }
         return short.isEmpty ? [all.min { $0.count < $1.count } ?? action] : short
     }
@@ -78,6 +80,7 @@ public enum Words {
     private static let feminine: Set<String> = [
         "calle", "cl", "carrera", "cra", "kr", "avenida", "av", "ave", "autopista", "autovia", "transversal", "diagonal", "via", "variante",
         "circunvalar", "carretera", "ronda", "glorieta", "rotonda", "plaza", "ruta", "troncal", "calzada", "perimetral", "rambla", "travesia",
+        "aut", "tv", "dg", "carr",
     ]
     private static let masculine: Set<String> = [
         "paseo", "camino", "puente", "tunel", "anillo", "bulevar", "boulevard", "callejon", "pasaje", "corredor", "viaducto", "parque", "aeropuerto",
@@ -94,6 +97,17 @@ public enum Words {
         if masculine.contains(plain) { return "el " + road }
         return road
     }
+
+    private static let shorter = ["Avenida": "Av.", "Carrera": "Cra.", "Autopista": "Aut.", "Transversal": "Tv.", "Diagonal": "Dg.", "Carretera": "Carr."]
+
+    /// A road in full and, when there is one, the short way of writing it: "Avenida San Martín", "Av. San Martín".
+    static func forms(_ road: String) -> [String] {
+        let first = road.prefix { $0 != " " }
+        return [road] + (shorter[String(first)].map { [$0 + road.dropFirst(first.count)] } ?? [])
+    }
+
+    /// How a route is told from the others. The car shows the first one that fits.
+    public static func through(_ road: String) -> [String] { forms(road).map { "Por " + withArticle($0) } + forms(road) }
 
     static func ordinal(_ n: Int) -> String {
         let words = ["primera", "segunda", "tercera", "cuarta", "quinta", "sexta", "séptima", "octava"]

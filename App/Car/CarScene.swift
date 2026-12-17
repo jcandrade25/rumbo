@@ -156,9 +156,9 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
             return item
         }
         let choices = routes.enumerated().map { index, route in
-            let road = route.name.isEmpty ? Words.distance(route.distance) : "Por \(Words.withArticle(route.name))"
+            let names = route.name.isEmpty ? [Words.distance(route.distance)] : Words.through(route.name)
             let more = [Words.distance(route.distance)] + (route.hasTolls ? ["con peajes"] : []) + (index == 0 && routes.count > 1 ? ["la más rápida"] : [])
-            let choice = CPRouteChoice(summaryVariants: [road], additionalInformationVariants: [more.joined(separator: ", "), Words.distance(route.distance)],
+            let choice = CPRouteChoice(summaryVariants: names, additionalInformationVariants: [more.joined(separator: ", "), Words.distance(route.distance)],
                                        selectionSummaryVariants: [Words.time(route.time)])
             choice.userInfo = index
             return choice
