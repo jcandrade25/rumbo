@@ -16,7 +16,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
 
     /// What the screen shows now, to change only what is different.
     private struct Shown {
-        var offer: UUID?, trip: UUID?, turn = "", paused: String?, message: Message?, buttons = ""
+        var offer: UUID?, trip: UUID?, turn = "", paused: String?, message: Message?, buttons = "", leaving = false
     }
     private var shown = Shown()
     private var panning = false, dragged = CGPoint.zero
@@ -101,7 +101,6 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
 
     private func setButtons() {
         guard let base, let map else { return }
-        let leaving = store.asking != nil || store.phase == .choosing
         let rehearsed = store.trip?.rehearsed, now = "\(panning) \(leaving) \(String(describing: rehearsed)) \(store.muted) \(map.following)"
         guard now != shown.buttons else { return }
         shown.buttons = now
@@ -136,8 +135,13 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
 
     // MARK: What the trip does
 
+    /// The driver is choosing where to go, and that takes the place of the card of the turn.
+    private var leaving: Bool { store.asking != nil || store.offer != nil }
+
     private func refresh() {
         guard let base else { return }
+        let back = shown.leaving && !leaving
+        shown.leaving = leaving
         if store.offer?.id != shown.offer {
             shown.offer = store.offer?.id
             if let offer = store.offer { show(offer, on: base) } else { base.hideTripPreviews() }
@@ -149,7 +153,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
             if store.arrived == nil { session?.cancelTrip() } else { session?.finishTrip() }
             session = store.trip.map { base.startNavigationSession(for: trip(to: $0.place, by: [$0.route])) }
         }
-        guide(on: base)
+        guide(on: base, again: back)
         tell()
         setButtons()
     }
@@ -161,7 +165,9 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
             return item
         }
         let choices = routes.enumerated().map { index, route in
-            let names = route.name.isEmpty ? [Words.distance(route.distance)] : Words.through(route.name)
+            var names = route.name.isEmpty ? [Words.distance(route.distance)] : Words.through(route.name)
+            // When none of them fits CarPlay cuts the longest, and "Por la Aveni…" may be any route.
+            if !names.contains(where: { Self.lines($0, .systemFont(ofSize: 16), width: 114).count == 1 }) { names = names.suffix(1) }
             let more = [Words.distance(route.distance)] + (route.hasTolls ? ["con peajes"] : []) + (index == 0 && routes.count > 1 ? ["la más rápida"] : [])
             let choice = CPRouteChoice(summaryVariants: names, additionalInformationVariants: [more.joined(separator: ", "), Words.distance(route.distance)],
                                        selectionSummaryVariants: [Words.time(route.time)])
@@ -178,7 +184,10 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         base.update(CPTravelEstimates(distanceRemaining: Self.measure(first.distance), timeRemaining: first.time), for: trip, with: .default)
     }
 
-    private func guide(on base: CPMapTemplate) {
+    /// Tells CarPlay the next turns. It measures their card when they come, and what covers the map or takes its place makes
+    /// it measure wrong: the card then stays without some of its words until the next turn. `again` has it measured once
+    /// more, with the same turns: with new ones a new card would come in moving.
+    private func guide(on base: CPMapTemplate, again: Bool = false) {
         guard let session, let trip = store.trip else { return }
         if trip.rerouting || trip.astray {
             let why = trip.rerouting ? "Buscando otra ruta" : "Fuera de la ruta"
@@ -202,6 +211,8 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
             first.attributedInstructionVariants = first.instructionVariants.map { NSAttributedString(string: lines($0).joined(separator: "\n")) }
             let second = after.map { turn($0, in: trip, low: low) { !low || Self.lines($0, .systemFont(ofSize: 12), width: 120).count == 1 } }
             session.upcomingManeuvers = [first] + [second].compactMap { $0 }
+        } else if again {
+            session.upcomingManeuvers = session.upcomingManeuvers
         }
         guard let progress = trip.progress else { return }
         if let turn = session.upcomingManeuvers.first { session.updateEstimates(estimates(to: route.steps[index], in: trip), for: turn) }
@@ -339,8 +350,13 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
                 list.emptyViewTitleVariants = [failure.title]
                 list.emptyViewSubtitleVariants = [failure.inCar]
             }
-            list.updateSections(places.isEmpty ? [] : [CPListSection(items: places.prefix(12).map(item))])
+            fill(list, with: places)
         }
+    }
+
+    /// Also with nothing: until then the list does not write why it is empty.
+    private func fill(_ list: CPListTemplate, with places: [Place]) {
+        list.updateSections(places.isEmpty ? [] : [CPListSection(items: places.prefix(12).map(item))])
     }
 
     private func showSearch() {
@@ -354,7 +370,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
     func show(_ stage: String) {
         switch stage {
         case "places": showPlaces()
-        case "fuel": showNearby(.fuel)
+        case "fuel", "sea": showNearby(.fuel)
         case "search": showSearch()
         default: break
         }
@@ -362,12 +378,9 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
 }
 
 extension CarScene: CPInterfaceControllerDelegate {
-    /// CarPlay measures the card of the turn when it comes. Under a list it cannot, and then the card stays without words
-    /// until the next turn: back at the map, it gets the same one again, with the distance that there is now.
     func templateDidAppear(_ template: CPTemplate, animated: Bool) {
-        guard template === base, let base else { return }
-        shown.turn = ""
-        guide(on: base)
+        guard template === base, let base, !leaving else { return }
+        guide(on: base, again: true)
     }
 }
 
@@ -461,7 +474,7 @@ extension CarScene: CPSearchTemplateDelegate {
         Task {
             await looking?.value // the answer to the last letters may still be on its way
             list.emptyViewTitleVariants = [nothing]
-            if !found.isEmpty { list.updateSections([CPListSection(items: found.prefix(12).map(item))]) }
+            fill(list, with: found)
         }
     }
 }

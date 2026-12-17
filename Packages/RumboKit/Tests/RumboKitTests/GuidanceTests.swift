@@ -260,6 +260,25 @@ struct GuidanceTests {
         #expect(abs(now.driven - 110) < 1)
     }
 
+    /// At a petrol station beside the way back the car moves a little the other way, and for a moment it seems to be on the
+    /// half it came along. On the road again it has not jumped ahead: it had already been there.
+    @Test func aStationBesideTheWayBack() throws {
+        let route = try #require(Sample.avenue(ahead: 800, back: 900))
+        var guidance = Guidance(route: route), time = 0.0
+        func drive(_ metres: Double, aside: Double = 0, speed: Double = 10, course: Double? = nil) -> TripProgress {
+            time += 1
+            let there = Sample.fix(route, metres, aside: aside, speed: speed, time: time)
+            return guidance.update(with: Fix(there.coordinate, speed: speed, course: course ?? there.course, time: time))
+        }
+        for metres in stride(from: 0.0, through: 1110, by: 10) { _ = drive(metres) }
+        for metres in stride(from: 1110.0, through: 1094, by: -4) { _ = drive(metres, aside: 10, speed: 4, course: 0) }
+        for metres in stride(from: 1100.0, through: 1300, by: 10) {
+            let now = drive(metres)
+            #expect(now.status == .onRoute, "at \(metres) m")
+            #expect(abs(now.driven - metres) < 1, "at \(metres) m")
+        }
+    }
+
     /// A queue at the pace of somebody walking goes around a corner: soon after it, the turn is over. The corner of the
     /// sample takes no time at all, so now and then its course looks like one in reverse.
     @Test func aQueueAroundACorner() throws {

@@ -101,6 +101,7 @@ tap $pan 4; shot external pan; tap_on Listo 3; shot external pan-over
 moment map "MAP car drawn" 6 -look day; shot external map-day
 moment places "MAP car drawn" 10; shot external places
 moment fuel "MAP car drawn" 14; shot external near
+moment sea "MAP car" 20; shot external nothing-near
 moment search "MAP car drawn" 10; shot external search
 moment choose "DEMO choosing" 8; shot external choose
 for ahead in 0 700 2600; do
@@ -141,15 +142,24 @@ until_wrote ARRIVED 400 || miss; sleep 1; shot external trip-arrived 1 6
 if [ -n "$(place words Listo)" ]; then tap_on Listo 4; else say "the message of the arrival left before the touch"; fi
 shot external trip-after
 
-# The turn changes under a list, and with another app in front: back at the map, the card has all the words of the new one.
-for over in list icons; do
-  moment drive "DEMO driving" 2 -RumboAhead 700
-  [ $over = list ] && tap_on Lugares 1 || tap $icons 1
+# The turn changes under a list, under the way to another place, and with another app in front: back at the map, the card has
+# all the words of the new one.
+for over in list routes icons; do
+  moment drive "DEMO driving" 2 -RumboAhead $([ $over = routes ] && echo 2600 || echo 700)
+  case $over in
+    list) tap_on Lugares 1 ;;
+    routes) tap_on Lugares 3; tap_on "row 1" 6; tap_on "row 1" 1; until_wrote ROUTES 30 || miss ;;
+    icons) tap $icons 1 ;;
+  esac
   before=$(wrote_times " TURN ")
   for _ in $(seq 90); do [ "$(wrote_times " TURN ")" -gt "$before" ] && break; sleep 1; done
   [ "$(wrote_times " TURN ")" -gt "$before" ] || { say "the turn did not change under the $over"; miss; }
   sleep 3
-  [ $over = list ] && tap $back 5 || tap $(place icons Rumbo) 5
+  case $over in
+    list) tap $back 5 ;;
+    routes) shot external turned-routes; tap_on Cancelar 5 ;;
+    icons) tap $(place icons Rumbo) 5 ;;
+  esac
   shot external turned-under-$over
 done
 

@@ -81,6 +81,7 @@ enum RoutePolicy {
 public struct Guidance: Sendable {
     public let route: Route
     public private(set) var driven = 0.0
+    private var farthest = 0.0
     private var strikes = 0
     private var lastTime: Double?
     /// Where the car was heading when it last moved. Waiting at a red light it still looks that way.
@@ -104,8 +105,8 @@ public struct Guidance: Sendable {
         let reach = RoutePolicy.reach(speed: fix.speed, seconds: lastTime.map { fix.time - $0 } ?? 0)
         if let course = fix.course, RoutePolicy.looks(course, speed: fix.speed, before: heading) { heading = course }
         guard let match = find(fix, limit: limit, reach: reach) else { return progress(.onRoute, away: 0) }
-        // More route than the car could have driven: it took a short cut.
-        let jump = lastTime != nil && match.progress > driven + reach
+        // More route than the car could have driven: it took a short cut. Where it had already been it may come back to at once.
+        let jump = lastTime != nil && match.progress > farthest + reach
         let off = match.distance > limit || jump
         var away = false
         if let course = fix.course {
@@ -115,6 +116,7 @@ public struct Guidance: Sendable {
         if !off, !away {
             strikes = 0
             driven = match.progress
+            farthest = max(farthest, driven)
             lastTime = fix.time
             joined = true
             if route.length - driven <= Self.arrival { return progress(.arrived, away: match.distance) }
