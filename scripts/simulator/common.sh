@@ -10,7 +10,11 @@ say() { echo "$(date +%H:%M:%S) $*"; }
 fail() { say "FAIL: $*"; exit 1; }
 MISSED=0
 miss() { MISSED=$((MISSED + 1)); } # a screen that did not get where it had to; the others still get their pictures
-done_all() { [ "$MISSED" = 0 ] || fail "$MISSED screens did not get where they had to"; say "OK"; }
+done_all() {
+  ls "$HOME/Library/Logs/DiagnosticReports"/Rumbo* >/dev/null 2>&1 && { say "the app fell: its report is with the pictures"; miss; }
+  [ "$MISSED" = 0 ] || fail "$MISSED things went wrong"
+  say "OK"
+}
 # A command that hangs takes the whole run with it, pictures included, so every one has a limit in seconds.
 most() {
   python3 -c '

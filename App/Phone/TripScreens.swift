@@ -157,6 +157,8 @@ struct DrivingScreen: View {
             Text("KM/H").font(Theme.font(.menu, 15))
         }
         .foregroundStyle(Color.bright).edged()
+        // The names of the streets go under it.
+        .background { EllipticalGradient(colors: [.ink.opacity(0.75), .ink.opacity(0)]).padding(.horizontal, -34).padding(.vertical, -22) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(Int(((store.fix?.speed ?? 0) * 3.6).rounded())) kilómetros por hora")
     }

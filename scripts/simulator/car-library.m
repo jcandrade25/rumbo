@@ -20,7 +20,8 @@ static void answerYes(Class owner, const char *question) {
     free(methods);
 }
 
-// 2. The Simulator of iOS 27 lacks two methods that CarPlay asks its car and its apps for.
+// 2. The Simulator lacks two methods that CarPlay asks its car and its apps for. Without the second one, what draws the
+//    cards of a navigation app falls as soon as its map comes up, on iOS 26.5 too: the library has to be there by then.
 static NSInteger none(id self, SEL _cmd) { return 0; }
 static BOOL no(id self, SEL _cmd) { return NO; }
 

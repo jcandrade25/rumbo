@@ -185,7 +185,7 @@ final class GameMapView: UIView, ObservableObject {
         if now != scene {
             let before = scene
             scene = now
-            if !driving { overview = false }
+            if !driving, overview { overview = false } // it tells SwiftUI even when nothing changes
             if driving { turns = true }
             // Choosing another route only paints it.
             if !(before.hasPrefix("choosing") && store.phase == .choosing) { changeScene() }
@@ -431,20 +431,26 @@ final class GameMapView: UIView, ObservableObject {
         return out
     }
 
+    private struct Mark: Equatable { var id: UUID, picture: String, coordinate: Coordinate }
+    /// The marks on the map now: they are only sent again when one changes.
+    private var drawn: [Mark]?
+
     private func source(_ name: String) -> MLNShapeSource? { map.style?.source(withIdentifier: name) as? MLNShapeSource }
 
     private func drawMarks() {
         guard let source = source("marks") else { return }
-        func feature(_ place: Place, _ picture: String, _ order: Int) -> MLNPointFeature {
-            let feature = MLNPointFeature()
-            feature.coordinate = place.coordinate.location
-            feature.attributes = ["id": place.id.uuidString, "picture": picture, "order": order]
-            return feature
-        }
         let target = store.destination ?? picked
-        var shapes = marks.enumerated().filter { $0.element.id != target?.id }.map { feature($0.element, $0.element.picture, $0.offset) }
-        if let target { shapes.append(feature(target, "destination", 1000)) }
-        source.shape = MLNShapeCollectionFeature(shapes: shapes)
+        var now = marks.filter { $0.id != target?.id }.map { Mark(id: $0.id, picture: $0.picture, coordinate: $0.coordinate) }
+        if let target { now.append(Mark(id: target.id, picture: "destination", coordinate: target.coordinate)) }
+        if now != drawn {
+            drawn = now
+            source.shape = MLNShapeCollectionFeature(shapes: now.enumerated().map { order, mark in
+                let feature = MLNPointFeature()
+                feature.coordinate = mark.coordinate.location
+                feature.attributes = ["id": mark.id.uuidString, "picture": mark.picture, "order": order]
+                return feature
+            })
+        }
         // With something looked for, the rest of the places would only be in the way.
         let clear = found.isEmpty && store.phase != .choosing
         for name in ["places", "dots"] { map.style?.layer(withIdentifier: name)?.isVisible = clear }
@@ -517,6 +523,7 @@ final class GameMapView: UIView, ObservableObject {
 extension GameMapView: MLNMapViewDelegate {
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
         for name in MarkerArt.names { style.setImage(MarkerArt.image(name), forName: name) }
+        drawn = nil
         drawMarks()
         drawRoutes()
         streetPlace = nil

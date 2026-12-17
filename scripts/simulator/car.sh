@@ -65,7 +65,6 @@ most 60 xcrun simctl spawn "$UDID" launchctl setenv DYLD_INSERT_LIBRARIES "$PWD/
 xcrun simctl spawn "$UDID" log stream --level info --style compact --predicate 'eventMessage CONTAINS "car-library" OR (process == "CarPlay" AND subsystem == "com.apple.CarPlayApp") OR process == "CarPlayTemplateUIHost" OR (process == "Rumbo" AND messageType >= 16)' > "$OUT/carplay.log" 2>&1 &
 sleep 5
 connect_car
-most 60 xcrun simctl spawn "$UDID" launchctl unsetenv DYLD_INSERT_LIBRARIES
 say "the car is connected"
 for _ in $(seq 20); do [ -n "$(icon)" ] && break; sleep 3; done
 say "its icon is at $(icon)"
@@ -92,4 +91,7 @@ for ahead in 0 700 2600; do
 done
 appearance light; sleep 10; shot external drive-day; appearance dark
 moment arrive ARRIVED arrived
+# What draws Apple's cards is a program apart: when it falls the car goes back to its icons.
+fell=$(grep -ac "CarPlayTemplateUIHost.*Terminating app" "$OUT/carplay.log")
+[ "$fell" = 0 ] || { say "CarPlay itself fell $fell times: look for \"Terminating app\" in carplay.log"; miss; }
 done_all

@@ -38,7 +38,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         base.tripEstimateStyle = .dark
         self.base = base
         setButtons()
-        interfaceController.setRootTemplate(base, animated: false, completion: nil)
+        interfaceController.setRootTemplate(base, animated: false, completion: answer("the map"))
 
         store.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.refresh() }.store(in: &subscriptions)
         map.$following.removeDuplicates().dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.setButtons() }.store(in: &subscriptions)
@@ -62,6 +62,20 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
     }
 
     func contentStyleDidChange(_ contentStyle: UIUserInterfaceStyle) { map?.screenStyle = contentStyle }
+
+    /// Without somebody to tell, CarPlay closes the whole app when an order fails.
+    private func answer(_ order: String) -> (Bool, (any Error)?) -> Void {
+        { done, error in if !done || error != nil { Diagnostics.log("CAR refused \(order): \(error?.localizedDescription ?? "no reason")") } }
+    }
+
+    private func open(_ template: CPTemplate, _ name: String) {
+        controller?.pushTemplate(template, animated: true, completion: answer(name))
+    }
+
+    private func closeLists() {
+        guard let controller, controller.templates.count > 1 else { return }
+        controller.popToRootTemplate(animated: true, completion: answer("to go back to the map"))
+    }
 
     // MARK: Buttons
 
@@ -158,7 +172,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         guard let base, let route = store.route else { return }
         let trip = makeTrip()
         self.trip = trip
-        controller?.popToRootTemplate(animated: true, completion: nil)
+        closeLists()
         base.showRouteChoicesPreview(for: trip, textConfiguration: CPTripPreviewTextConfiguration(startButtonTitle: "Ir", additionalRoutesButtonTitle: "Más rutas", overviewButtonTitle: "Ver ruta"))
         base.update(CPTravelEstimates(distanceRemaining: Self.measure(route.distance), timeRemaining: route.time), for: trip, with: .default)
     }
@@ -226,7 +240,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
     // MARK: Places
 
     private func go(to place: Place) {
-        controller?.popToRootTemplate(animated: true, completion: nil)
+        closeLists()
         store.plan(to: place)
     }
 
@@ -260,13 +274,13 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         if !book.recents.isEmpty {
             sections.append(CPListSection(items: book.recents.prefix(8).map { item(Place($0)) }, header: "Últimos destinos", sectionIndexTitle: nil))
         }
-        controller?.pushTemplate(CPListTemplate(title: "Lugares", sections: sections), animated: true, completion: nil)
+        open(CPListTemplate(title: "Lugares", sections: sections), "the places")
     }
 
     private func showNearby(_ kind: Kind) {
         let list = CPListTemplate(title: kind.title, sections: [])
         list.emptyViewTitleVariants = ["Buscando"]
-        controller?.pushTemplate(list, animated: true, completion: nil)
+        open(list, "what is near")
         guard let here = store.fix?.coordinate else { return list.emptyViewTitleVariants = ["Todavía no sé dónde estás"] }
         Task {
             let places = try? await PlaceSearch.nearby(kind, here)
@@ -279,7 +293,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         let search = CPSearchTemplate()
         search.delegate = self
         found = []
-        controller?.pushTemplate(search, animated: true, completion: nil)
+        open(search, "the search")
     }
 
     /// Opens a list by itself, for the pictures.
@@ -357,6 +371,6 @@ extension CarScene: CPSearchTemplateDelegate {
     func searchTemplateSearchButtonPressed(_ searchTemplate: CPSearchTemplate) {
         let list = CPListTemplate(title: "Resultados", sections: [CPListSection(items: found.prefix(12).map(item))])
         list.emptyViewTitleVariants = ["No encontré nada con ese nombre"]
-        controller?.pushTemplate(list, animated: true, completion: nil)
+        open(list, "the results")
     }
 }
