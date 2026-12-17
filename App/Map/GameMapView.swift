@@ -263,9 +263,13 @@ final class GameMapView: UIView, ObservableObject {
         default: break
         }
         guard !places.isEmpty else { return }
-        let space = bounds.inset(by: free)
+        var insets = free
+        if screen == .car { // half of the destination's mark has to fit between the end of the route and the edge
+            insets = UIEdgeInsets(top: insets.top + 18, left: insets.left + 18, bottom: insets.bottom + 18, right: insets.right + 18)
+        }
+        let space = bounds.inset(by: insets)
         guard let view = Geometry.overview(of: places, width: space.width, height: space.height) else { return }
-        still = Shot(center: view.center, zoom: view.zoom, insets: free)
+        still = Shot(center: view.center, zoom: view.zoom, insets: insets)
     }
 
     /// Where the camera has to be at this moment.
