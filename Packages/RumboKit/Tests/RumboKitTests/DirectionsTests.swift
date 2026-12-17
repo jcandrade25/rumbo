@@ -80,12 +80,23 @@ struct DirectionsTests {
     /// The screen of some cars has room for one or two lines. Next to the arrow, the road says more than the turn.
     @Test func theWordsFitInTheCard() {
         let step = Directions.step("Da vuelta a la izquierda por Avenida San Martín")
-        let all = ["Gira a la izquierda por la Avenida San Martín", "Por la Avenida San Martín", "Gira a la izquierda", "Avenida San Martín"]
+        let all = ["Gira a la izquierda por la Avenida San Martín", "Gira a la izquierda por la Av. San Martín", "Por la Avenida San Martín",
+                   "Por la Av. San Martín", "Gira a la izquierda", "Avenida San Martín", "Av. San Martín"]
         #expect(step.variants() == all)
-        #expect(step.variants(longest: 38) == Array(all[1...]))
-        #expect(step.variants(longest: 19) == Array(all[2...]))
-        #expect(step.variants(longest: 5) == ["Avenida San Martín"]) // the shortest, when none fits
+        #expect(step.variants(longest: 44) == Array(all[1...]))
+        #expect(step.variants(longest: 22) == Array(all[3...]))
+        #expect(step.variants(longest: 5) == ["Av. San Martín"]) // the shortest, when none fits
         #expect(Directions.step("Da vuelta a la izquierda").variants(longest: 5) == ["Gira a la izquierda"])
+        // Nothing to shorten.
+        #expect(Directions.step("Da vuelta a la derecha por Calle 4").variants() == ["Gira a la derecha por la Calle 4", "Por la Calle 4", "Gira a la derecha", "Calle 4"])
+    }
+
+    /// In the list of routes of a small screen, "Por la Avenida San Martín" came out as "Por la Avenid…".
+    @Test func aRouteIsToldByItsRoad() {
+        #expect(Words.through("Avenida San Martín") == ["Por la Avenida San Martín", "Por la Av. San Martín", "Avenida San Martín", "Av. San Martín"])
+        #expect(Words.through("Autopista Norte") == ["Por la Autopista Norte", "Por la Aut. Norte", "Autopista Norte", "Aut. Norte"])
+        #expect(Words.through("Calle 25") == ["Por la Calle 25", "Calle 25"])
+        #expect(Words.through("TransCaribe") == ["Por TransCaribe", "TransCaribe"])
     }
 }
 
