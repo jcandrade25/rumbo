@@ -1,0 +1,69 @@
+# The Xcode project comes from this file (`xcodegen generate`) and is not in the repository.
+name: Rumbo
+options:
+  developmentLanguage: es
+  deploymentTarget:
+    iOS: "18.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
+packages:
+  RumboKit:
+    path: Packages/RumboKit
+  MapLibre: # the only code of others inside the app; BSD
+    url: https://github.com/maplibre/maplibre-gl-native-distribution
+    exactVersion: 7.1.0
+targets:
+  Rumbo:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes: [Looks]
+      - path: App/Looks/Open # drawings, letters and sounds, as a folder inside the app
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: RumboKit
+      - package: MapLibre
+    entitlements:
+      path: App/Rumbo.entitlements
+      properties:
+        com.apple.developer.carplay-maps: true
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Rumbo
+        CFBundleLocalizations: [es]
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        LSApplicationCategoryType: public.app-category.navigation
+        NSLocationWhenInUseUsageDescription: Rumbo usa tu ubicación para mostrarte en el mapa y guiarte por la ruta.
+        UIBackgroundModes: [audio, location] # the voice and the position, only during a trip
+        UILaunchScreen:
+          UIColorName: Night
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations:
+            CPTemplateApplicationSceneSessionRoleApplication:
+              - UISceneClassName: CPTemplateApplicationScene
+                UISceneConfigurationName: Car
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).CarScene
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.jcandrade25.rumbo
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Apple has to grant the CarPlay permission first. Until then only the Simulator takes it.
+        CODE_SIGN_ENTITLEMENTS: ""
+        "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": App/Rumbo.entitlements
+schemes:
+  Rumbo:
+    build:
+      targets:
+        Rumbo: all
