@@ -12,7 +12,7 @@ final class VoicePlayer: NSObject, @unchecked Sendable {
     /// What is below is only used from here.
     private let queue = DispatchQueue(label: "voice", qos: .userInitiated)
     private let session = AVAudioSession.sharedInstance()
-    private var chime: AVAudioPlayer?
+    private var chime: AVAudioPlayer? // only while it rings
     private var pending: [String] = []
     private lazy var mouth: AVSpeechSynthesizer = {
         let mouth = AVSpeechSynthesizer()
@@ -74,7 +74,7 @@ final class VoicePlayer: NSObject, @unchecked Sendable {
         guard take() else { return }
         pending.append(text)
         if let sound, !mouth.isSpeaking, ring(sound) { return }
-        if chime?.isPlaying != true { speakPending() }
+        if chime == nil { speakPending() }
     }
 
     private func sound(_ name: String) {
@@ -90,10 +90,15 @@ final class VoicePlayer: NSObject, @unchecked Sendable {
     }
 
     private func ring(_ sound: String) -> Bool {
-        guard let file = Theme.file("sounds/\(sound).wav"), let player = try? AVAudioPlayer(contentsOf: file) else { return false }
+        guard let file = Theme.file("sounds/\(sound).wav"), let player = try? AVAudioPlayer(contentsOf: file), player.play() else { return false }
         chime = player
-        player.delegate = self
-        return player.play()
+        // By its length: the player gives its own notice of the end only to a thread that waits for it, and this one does not.
+        queue.asyncAfter(deadline: .now() + player.duration + 0.1) { [self] in
+            guard chime === player else { return }
+            chime = nil
+            settle()
+        }
+        return true
     }
 
     private func speakPending() {
@@ -117,21 +122,25 @@ final class VoicePlayer: NSObject, @unchecked Sendable {
     }
 
     private func release() {
-        guard !mouth.isSpeaking, chime?.isPlaying != true, pending.isEmpty else { return }
+        guard !mouth.isSpeaking, chime == nil, pending.isEmpty else { return }
         try? session.setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     private func settle() {
-        queue.async { [self] in
-            if pending.isEmpty { release() } else { speakPending() }
-        }
+        guard chime == nil else { return }
+        if pending.isEmpty { release() } else { speakPending() }
     }
 }
 
-extension VoicePlayer: AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
-    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { settle() }
-    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) { settle() }
-    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { settle() }
+extension VoicePlayer: AVSpeechSynthesizerDelegate {
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        Diagnostics.log("VOICE said")
+        queue.async { self.settle() }
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        queue.async { self.settle() }
+    }
 }
 
 /// The small sounds of the menus. They respect the silent switch.
