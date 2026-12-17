@@ -1,0 +1,12 @@
+*.xcodeproj
+App/Info.plist
+App/*.entitlements
+build/
+out/
+.build/
+.swiftpm/
+__pycache__/
+.DS_Store
+node_modules/
+# Recursos que solo viven en el computador de cada quien: nunca se suben.
+Privado/
