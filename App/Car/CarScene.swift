@@ -175,7 +175,9 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
             choice.userInfo = index
             return choice
         }
-        return CPTrip(origin: item(routes.first?.line.first ?? place.coordinate, "Aquí"), destination: item(place.coordinate, place.name), routeChoices: choices)
+        let trip = CPTrip(origin: item(routes.first?.line.first ?? place.coordinate, "Aquí"), destination: item(place.coordinate, place.name), routeChoices: choices)
+        trip.destinationNameVariants = [place.name]
+        return trip
     }
 
     private func show(_ offer: NavigationStore.Offer, on base: CPMapTemplate) {
@@ -211,11 +213,16 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
             // some names, none. In lines of their own they leave it whole.
             first.attributedInstructionVariants = first.instructionVariants.map { NSAttributedString(string: lines($0).joined(separator: "\n")) }
             let second = after.map { turn($0, in: trip, low: low) { !low || Self.lines($0, .systemFont(ofSize: 12), width: 120).count == 1 } }
-            session.upcomingManeuvers = [first] + [second].compactMap { $0 }
+            let coming = [first] + [second].compactMap { $0 }
+            session.add(coming) // what the screens of the car itself are told
+            session.upcomingManeuvers = coming
         } else if again {
             session.upcomingManeuvers = session.upcomingManeuvers
         }
         guard let progress = trip.progress else { return }
+        let name = route.road(at: progress.driven), road = name.isEmpty ? [] : Words.forms(name), state = CPManeuverState(progress.nearness(at: store.fix?.speed ?? 0))
+        if session.currentRoadNameVariants != road { session.currentRoadNameVariants = road }
+        if session.maneuverState != state { session.maneuverState = state }
         if let turn = session.upcomingManeuvers.first { session.updateEstimates(estimates(to: route.steps[index], in: trip), for: turn) }
         base.update(CPTravelEstimates(distanceRemaining: Self.measure(progress.remaining), timeRemaining: progress.remainingTime), for: session.trip, with: .default)
     }
@@ -287,6 +294,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         turn.cardBackgroundColor = Theme.navy
         // Without it CarPlay writes the words where the distance goes, and the distance then takes their place.
         turn.initialTravelEstimates = estimates(to: step, in: trip)
+        turn.describe(step, on: trip.route)
         return turn
     }
 
@@ -401,6 +409,8 @@ extension CarScene: CPMapTemplateDelegate {
     func mapTemplateDidCancelNavigation(_ mapTemplate: CPMapTemplate) { store.stop() }
 
     func mapTemplate(_ mapTemplate: CPMapTemplate, displayStyleFor maneuver: CPManeuver) -> CPManeuverDisplayStyle { .leadingSymbol }
+
+    func mapTemplateShouldProvideNavigationMetadata(_ mapTemplate: CPMapTemplate) -> Bool { true }
 
     // With another app in front, the turn comes as a notification, and again when it is near.
     func mapTemplate(_ mapTemplate: CPMapTemplate, shouldShowNotificationFor maneuver: CPManeuver) -> Bool { true }

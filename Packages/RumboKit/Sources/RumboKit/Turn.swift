@@ -136,7 +136,7 @@ public enum Words {
     private static let shorter = ["Avenida": "Av.", "Carrera": "Cra.", "Autopista": "Aut.", "Transversal": "Tv.", "Diagonal": "Dg.", "Carretera": "Carr."]
 
     /// A road in full and, when there is one, the short way of writing it: "Avenida San Martín", "Av. San Martín".
-    static func forms(_ road: String) -> [String] {
+    public static func forms(_ road: String) -> [String] {
         let first = road.prefix { $0 != " " }
         return [road] + (shorter[String(first)].map { [$0 + road.dropFirst(first.count)] } ?? [])
     }
