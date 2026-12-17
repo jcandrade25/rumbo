@@ -36,8 +36,11 @@ extension Step {
         return turn.action
     }
 
+    /// For a card that is read at a glance, with the road in another line: "Glorieta, 3.ª salida".
+    public var headline: String { roundabout && phrase.isEmpty ? numbered ?? turn.action : action }
+
     /// For the turn after the next one: its road, or what to do.
-    public var brief: String { road.isEmpty ? action.startingLow : road }
+    public var brief: String { road.isEmpty ? headline.startingLow : road }
 
     /// "Glorieta, 3.ª salida", "Salida 14B". Nil when there is no number to look for.
     private var numbered: String? {

@@ -154,7 +154,7 @@ private struct PlaceCard: View {
 
     private var detail: String {
         let away = store.fix.map { Words.distance(Geometry.distance($0.coordinate, place.coordinate)) }
-        return [place.detail, away ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        return [away ?? "", place.detail].filter { !$0.isEmpty }.joined(separator: " · ") // the end is what may be cut
     }
 }
 

@@ -125,7 +125,7 @@ struct DrivingScreen: View {
                     Text("Fuera de la ruta").font(Theme.font(.bold, 23)).foregroundStyle(Color.bright)
                     Text("Vuelve a la línea del mapa").font(Theme.font(.text, 15)).foregroundStyle(Color.soft)
                 } else if let step = store.step {
-                    Text(step.action).font(Theme.font(.bold, 23)).foregroundStyle(Color.bright).lineLimit(step.onto.isEmpty ? 2 : 1).minimumScaleFactor(0.7)
+                    Text(step.headline).font(Theme.font(.bold, 23)).foregroundStyle(Color.bright).lineLimit(step.onto.isEmpty ? 2 : 1).minimumScaleFactor(0.7)
                     Text(Words.distance(store.progress?.toStep ?? 0)).font(Theme.font(.text, 21)).foregroundStyle(Color.bright).monospacedDigit()
                     if !step.onto.isEmpty { Text(step.onto).font(Theme.font(.text, 15)).foregroundStyle(Color.soft).lineLimit(1) }
                 } else {

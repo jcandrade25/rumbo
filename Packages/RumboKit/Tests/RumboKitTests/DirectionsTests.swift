@@ -52,6 +52,20 @@ struct DirectionsTests {
         #expect(step.phrase.isEmpty)
     }
 
+    /// The card of the iPhone is read at a glance, and the road goes in a line of its own.
+    @Test(arguments: [
+        ("En la glorieta, toma la tercera salida por Avenida Pedro de Heredia", "Glorieta, 3.ª salida", "Avenida Pedro de Heredia"),
+        ("En la glorieta, toma la segunda salida", "Glorieta, 2.ª salida", "glorieta, 2.ª salida"),
+        ("En la glorieta, da vuelta a la izquierda por Rue Brunel", "Gira a la izquierda", "Rue Brunel"),
+        ("En la rotonda, sigue recto", "Sigue derecho", "sigue derecho"),
+        ("Da vuelta a la derecha por Calle 30", "Gira a la derecha", "Calle 30"),
+    ])
+    func aCardSaysItShort(text: String, headline: String, brief: String) {
+        let step = Directions.step(text)
+        #expect(step.headline == headline)
+        #expect(step.brief == brief)
+    }
+
     @Test func roundaboutExitsAreCounted() {
         for text in ["En la glorieta, toma la tercera salida por Avenida Pedro de Heredia", "En la rotonda, toma la tercera salida por Avenida Pedro de Heredia"] {
             let step = Directions.step(text, angle: -88)
