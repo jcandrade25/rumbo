@@ -16,7 +16,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
 
     /// What the screen shows now, to change only what is different.
     private struct Shown {
-        var offer: UUID?, trip: UUID?, turn = "", paused = false, message: Message?, buttons = ""
+        var offer: UUID?, trip: UUID?, turn = "", paused: String?, message: Message?, buttons = ""
     }
     private var shown = Shown()
     private var panning = false, dragged = CGPoint.zero
@@ -27,6 +27,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         Diagnostics.log("CAR connected, \(Int(window.bounds.width))x\(Int(window.bounds.height)) at \(window.screen.scale)x")
         controller = interfaceController
         store.carConnected = true
+        store.finish() // where it arrived before is not for the car
         let map = GameMapView(.car, in: scene), root = UIViewController()
         map.screenStyle = scene.contentStyle
         root.view = map
@@ -99,7 +100,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
     private func setButtons() {
         guard let base, let map else { return }
         let leaving = store.asking != nil || store.phase == .choosing
-        let now = "\(panning) \(leaving) \(store.trip != nil) \(store.muted) \(map.following)"
+        let rehearsed = store.trip?.rehearsed, now = "\(panning) \(leaving) \(String(describing: rehearsed)) \(store.muted) \(map.following)"
         guard now != shown.buttons else { return }
         shown.buttons = now
 
@@ -122,8 +123,8 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         } else {
             let places = word("Lugares") { $0.showPlaces() }, search = word("Buscar") { $0.showSearch() }
             // On the way, the car may not let anybody type: fuel and food are in the places.
-            base.leadingNavigationBarButtons = store.trip == nil ? [places] : [word("Terminar") { $0.store.stop() }]
-            base.trailingNavigationBarButtons = store.trip == nil ? [search] : [search, places]
+            base.leadingNavigationBarButtons = rehearsed == nil ? [places] : [word(rehearsed == true ? "Terminar ensayo" : "Terminar") { $0.store.stop() }]
+            base.trailingNavigationBarButtons = rehearsed == nil ? [search] : [search, places]
         }
         // The first one moves the map; once it has been moved, it goes back to the car.
         let place = map.following ? button("pan") { $0.base?.showPanningInterface(animated: true) } : button("me") { $0.map?.recenter() }
@@ -142,7 +143,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         if store.trip?.id != shown.trip {
             shown.trip = store.trip?.id
             shown.turn = ""
-            shown.paused = false
+            shown.paused = nil
             if store.arrived == nil { session?.cancelTrip() } else { session?.finishTrip() }
             session = store.trip.map { base.startNavigationSession(for: trip(to: $0.place, by: [$0.route])) }
         }
@@ -177,16 +178,17 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
 
     private func guide(on base: CPMapTemplate) {
         guard let session, let trip = store.trip else { return }
-        if trip.rerouting {
-            if !shown.paused { session.pauseTrip(for: .rerouting, description: "Buscando otra ruta") }
-            shown.paused = true
+        if trip.rerouting || trip.astray {
+            let why = trip.rerouting ? "Buscando otra ruta" : "Fuera de la ruta"
+            if why != shown.paused { session.pauseTrip(for: trip.rerouting ? .rerouting : .proceedToRoute, description: why) }
+            shown.paused = why
             return
         }
         let route = trip.route, index = trip.progress?.step ?? 0, now = "\(route.id) \(index)"
         guard route.steps.indices.contains(index) else { return }
-        if now != shown.turn || shown.paused {
+        if now != shown.turn || shown.paused != nil {
             shown.turn = now
-            shown.paused = false
+            shown.paused = nil
             let next = route.steps.indices.contains(index + 1) && route.steps[index + 1].at - route.steps[index].at < 500 ? [route.steps[index + 1]] : []
             // On a low screen a tall card takes the place of the arrival: two lines of words, or one with the turn after it.
             let low = (map?.bounds.height ?? 0) < 300, letters = low ? (next.isEmpty ? 44 : 22) : Int.max
@@ -211,12 +213,12 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
 
     // MARK: Alerts
 
-    private enum Message: Equatable { case notice(NavigationStore.Notice), looking(Place), arrived(Place) }
+    private enum Message: Equatable { case notice(String), looking(Place), arrived(Place) }
 
     /// Tells over the map what there is to tell. CarPlay takes one alert at a time, and none while there is another, so
     /// each waits until the one before has gone.
     private func tell() {
-        let now = store.notice.map(Message.notice) ?? store.asking.map(Message.looking) ?? store.arrived.map(Message.arrived)
+        let now = (store.notice?.inCar).map(Message.notice) ?? store.asking.map(Message.looking) ?? store.arrived.map(Message.arrived)
         guard now != shown.message else { return }
         shown.message = now
         let before = telling
@@ -236,7 +238,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
     private func alert(_ message: Message) -> CPNavigationAlert {
         let title: String, detail: String, picture: String, button: String, seconds: TimeInterval
         switch message {
-        case .notice(let notice): (title, detail, picture, button, seconds) = (notice.inCar, "", "warning", "Listo", 0)
+        case .notice(let words): (title, detail, picture, button, seconds) = (words, "", "warning", "Listo", 0)
         case .looking(let place): (title, detail, picture, button, seconds) = ("Buscando la ruta", place.name, "route", "Cancelar", 0)
         case .arrived(let place): (title, detail, picture, button, seconds) = ("¡Llegaste!", place.name, "arrive", "Listo", 10)
         }

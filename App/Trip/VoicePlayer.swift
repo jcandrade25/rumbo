@@ -33,6 +33,12 @@ final class VoicePlayer: NSObject, @unchecked Sendable {
         }
     }
 
+    /// Finds the voice before there is anything to say.
+    func prepare() {
+        guard !Preferences.muted else { return }
+        queue.async { [self] in _ = voice }
+    }
+
     /// `sound` goes first. `urgent` cuts off whatever is being said.
     func say(_ text: String, after sound: String? = nil, urgent: Bool = false) {
         guard !Preferences.muted else { return }
@@ -57,6 +63,7 @@ final class VoicePlayer: NSObject, @unchecked Sendable {
     private func inTime(_ action: @escaping @Sendable (VoicePlayer) -> Void) {
         let asked = Date()
         queue.async { [self] in
+            _ = voice // the first time iOS may take long to find it, and how late this is counts from then
             let late = -asked.timeIntervalSinceNow
             if late < 4 { action(self) } else { Diagnostics.log("VOICE \(Int(late)) s late, not said") }
         }

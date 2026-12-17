@@ -6,7 +6,8 @@ import RumboKit
 @MainActor
 final class Demo {
     static let shared = Demo()
-    /// map, card, fuel, places, trips, search, settings, choose, drive, arrive or island, where no road goes.
+    /// map, card, fuel, places, trips, search, settings, choose, drive, arrive, astray (it takes another way than the
+    /// chosen one) or island (where no road goes).
     nonisolated static let stage = UserDefaults.standard.string(forKey: "RumboDemo")
 
     /// In Cartagena: next to the Centro Histórico, and the hospital at the other end of Bocagrande.
@@ -31,10 +32,29 @@ final class Demo {
 
     let speed = 13.0
     private let ahead = UserDefaults.standard.double(forKey: "RumboAhead")
+    private var refusals = Demo.stage == "astray" ? 1 : 0
 
-    /// Where the rehearsed trip begins, in metres.
-    func start(on route: Route) -> Double {
-        Self.stage == "arrive" ? max(route.length - 120, 0) : min(ahead, route.length)
+    /// What the car drives.
+    func road(for chosen: Route, of routes: [Route]) -> Route {
+        Self.stage == "astray" ? routes.last(where: { $0 != chosen }) ?? chosen : chosen
+    }
+
+    /// Where it begins to drive, in metres.
+    func start(on road: Route, for chosen: Route) -> Double {
+        if Self.stage == "arrive" { return max(road.length - 120, 0) }
+        guard Self.stage == "astray" else { return min(ahead, road.length) }
+        // A little before the two ways part.
+        let parting = stride(from: 0, to: road.length, by: 10).first { metres in
+            (road.point(at: metres).flatMap { chosen.match($0.coordinate) }?.distance ?? 0) > 30
+        }
+        return max((parting ?? 0) - 120, 0)
+    }
+
+    /// The first time that the car is off its route there is no connection.
+    func refuse() throws {
+        guard refusals > 0 else { return }
+        refusals -= 1
+        throw Failure("Sin conexión para buscar la ruta")
     }
 
     func carReady(_ car: CarScene) {
@@ -55,7 +75,7 @@ final class Demo {
                 NavigationStore.shared.plan(to: Self.island)
             }
         }
-        guard ["choose", "drive", "arrive"].contains(stage) else { return }
+        guard ["choose", "drive", "arrive", "astray"].contains(stage) else { return }
         Task {
             let store = NavigationStore.shared
             try? await Task.sleep(for: .seconds(2))

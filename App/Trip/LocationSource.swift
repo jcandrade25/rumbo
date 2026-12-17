@@ -41,7 +41,7 @@ final class LocationSource: NSObject {
     private func apply() {
         guard rehearsal == nil else { return }
         manager.desiredAccuracy = guiding ? kCLLocationAccuracyBestForNavigation : kCLLocationAccuracyBest
-        manager.distanceFilter = guiding ? kCLDistanceFilterNone : 5
+        manager.distanceFilter = kCLDistanceFilterNone
         manager.allowsBackgroundLocationUpdates = guiding
         if listening != (guiding || watching) { fresh = false }
         listening = guiding || watching
@@ -114,7 +114,11 @@ extension LocationSource: CLLocationManagerDelegate {
         let fix = Fix(Coordinate(last.coordinate), accuracy: last.horizontalAccuracy, speed: last.speed,
                       course: last.course >= 0 && last.speed > 0.8 ? last.course : nil, time: last.timestamp.timeIntervalSinceReferenceDate)
         MainActor.assumeIsolated {
-            if rehearsal == nil { tell(fix) }
+            guard rehearsal == nil else { return }
+            tell(fix)
+            // Not from the beginning: iOS starts with the last place it knew, and then it would stay quiet about this one
+            // until the car moves.
+            if !guiding, fix.accuracy <= 30, self.manager.distanceFilter != 5 { self.manager.distanceFilter = 5 }
         }
     }
 

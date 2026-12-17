@@ -110,6 +110,10 @@ moment drive "DEMO driving" 8 -RumboAhead 2600 -look day; shot external drive-da
 moment arrive ARRIVED 2; shot external arrived
 sleep 14; shot external after # nobody touched it: it is back at the map
 
+# Off the route: the first time without a connection, and then with another route.
+moment astray LOST 1; shot external astray-notice 1 6; sleep 5; shot external astray
+until_wrote REROUTED 60 || miss; sleep 5; shot external rerouted
+
 # Something that went wrong. It leaves by itself after 6 s.
 moment island "ROUTE refused" 1; shot external notice 1 6
 

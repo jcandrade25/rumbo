@@ -81,7 +81,7 @@ struct DrivingScreen: View {
                 Text("VIAJE DE ENSAYO").font(Theme.font(.menu, 15)).foregroundStyle(Color.ink).padding(.horizontal, 10).padding(.vertical, 5)
                     .background(Color.amber, in: RoundedRectangle(cornerRadius: 6))
             }
-            if let next = store.nextStep, let step = store.step, next.at - step.at < 500, !store.rerouting { then(next) }
+            if let next = store.nextStep, let step = store.step, next.at - step.at < 500, !store.rerouting, !store.astray { then(next) }
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading) {
                     Spacer()
@@ -121,6 +121,9 @@ struct DrivingScreen: View {
             VStack(alignment: .leading, spacing: 2) {
                 if store.rerouting {
                     Text("Buscando otra ruta").font(Theme.font(.bold, 23)).foregroundStyle(Color.bright)
+                } else if store.astray {
+                    Text("Fuera de la ruta").font(Theme.font(.bold, 23)).foregroundStyle(Color.bright)
+                    Text("Vuelve a la línea del mapa").font(Theme.font(.text, 15)).foregroundStyle(Color.soft)
                 } else if let step = store.step {
                     Text(step.action).font(Theme.font(.bold, 23)).foregroundStyle(Color.bright).lineLimit(step.onto.isEmpty ? 2 : 1).minimumScaleFactor(0.7)
                     Text(Words.distance(store.progress?.toStep ?? 0)).font(Theme.font(.text, 21)).foregroundStyle(Color.bright).monospacedDigit()
@@ -134,6 +137,8 @@ struct DrivingScreen: View {
                 Color.turquoise
                 if store.rerouting {
                     ProgressView().controlSize(.large).tint(.ink)
+                } else if store.astray {
+                    Icon("warning", 44).foregroundStyle(Color.ink)
                 } else if let step = store.step {
                     Image(uiImage: TurnArt.arrow(step, on: store.route, side: 60)).renderingMode(.template).foregroundStyle(Color.ink)
                 }

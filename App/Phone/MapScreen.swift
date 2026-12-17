@@ -73,7 +73,7 @@ struct MapScreen: View {
     private func setDestination() {
         if let here = store.fix?.coordinate, Geometry.distance(here, map.aim) < 40 {
             Touch.play("back")
-            store.tell("Mueve el mapa hasta el lugar y vuelve a tocar FIJAR DESTINO")
+            store.tell(NavigationStore.Notice(text: "Mueve el mapa hasta el lugar y vuelve a tocar FIJAR DESTINO"))
         } else {
             browse.go(to: map.spot(at: map.aim))
         }
