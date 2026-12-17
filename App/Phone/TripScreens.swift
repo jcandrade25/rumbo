@@ -173,11 +173,16 @@ struct DrivingScreen: View {
     }
 
     private var summary: some View {
-        HStack(spacing: 20) {
-            fact(store.arrival.map { Self.clock.string(from: $0) } ?? "", "llegada")
-            fact(Words.time(store.progress?.remainingTime ?? 0).uppercased(), "faltan")
-            fact(Words.distance(store.progress?.remaining ?? 0).uppercased(), "distancia")
-            Spacer(minLength: 0)
+        HStack(spacing: 14) {
+            // The numbers of a long trip are longer, and then all three get smaller.
+            ViewThatFits(in: .horizontal) {
+                facts(27)
+                facts(25)
+                facts(23)
+                facts(21)
+                facts(19)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             WordButton(title: "TERMINAR") {
                 Touch.play("back")
                 store.stop()
@@ -186,9 +191,17 @@ struct DrivingScreen: View {
         .padding(.leading, 18).padding(.trailing, 12).frame(height: 88).card()
     }
 
-    private func fact(_ value: String, _ name: String) -> some View {
+    private func facts(_ size: CGFloat) -> some View {
+        HStack(spacing: size * 0.6) {
+            fact(store.arrival.map { Self.clock.string(from: $0) } ?? "", "llegada", size)
+            fact(Words.time(store.progress?.remainingTime ?? 0).uppercased(), "faltan", size)
+            fact(Words.distance(store.progress?.remaining ?? 0).uppercased(), "distancia", size)
+        }
+    }
+
+    private func fact(_ value: String, _ name: String, _ size: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(value).font(Theme.font(.menu, 27)).foregroundStyle(Color.bright).monospacedDigit()
+            Text(value).font(Theme.font(.menu, size)).foregroundStyle(Color.bright).monospacedDigit()
             Text(name).font(Theme.font(.text, 14)).foregroundStyle(Color.soft)
         }
         .lineLimit(1).minimumScaleFactor(0.6).accessibilityElement(children: .combine)

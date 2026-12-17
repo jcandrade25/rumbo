@@ -110,6 +110,9 @@ for ahead in 0 700 2600; do
   sleep 9; shot external drive-$ahead-later
 done
 moment drive "DEMO driving" 8 -RumboAhead 2600 -look day; shot external drive-day
+# A trip of many hours, with its long numbers. It is a rehearsal, as the one of Ajustes.
+moment choose "DEMO choosing" 8 -RumboFar YES; shot external far-choose
+moment drive "DEMO driving" 8 -RumboFar YES -rehearses YES; shot external far
 moment arrive ARRIVED 2; shot external arrived
 sleep 14; shot external after # nobody touched it: it is back at the map
 

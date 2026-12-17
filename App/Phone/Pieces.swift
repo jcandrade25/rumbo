@@ -28,7 +28,7 @@ struct Push: ButtonStyle {
     }
 }
 
-/// A solid button with a word in capitals.
+/// A solid button with a word in capitals. Next to something long, the button keeps its word whole.
 struct WordButton: View {
     var title: String
     var colour = Color.hot
@@ -42,6 +42,7 @@ struct WordButton: View {
                 .background(colour, in: RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(Push())
+        .fixedSize(horizontal: !wide, vertical: false)
     }
 }
 

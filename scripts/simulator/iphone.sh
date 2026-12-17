@@ -20,6 +20,9 @@ for ahead in 0 700 1500 2600; do
 done
 appearance light; sleep 10; shot internal drive-day
 appearance dark
+# A trip of many hours, with its long numbers. It is a rehearsal, as the one of Ajustes.
+open_app choose -RumboFar YES; until_wrote "DEMO choosing" 90 || miss; sleep 9; shot internal far-choose
+open_app drive -RumboFar YES -rehearses YES; until_wrote "DEMO driving" 90 || miss; sleep 1; shot internal far-notice; sleep 9; shot internal far
 # Off the route: the first time without a connection, and then with another route.
 open_app astray; until_wrote LOST 120 || miss; sleep 1; shot internal astray-notice; sleep 5; shot internal astray
 until_wrote REROUTED 60 || miss; sleep 5; shot internal rerouted
