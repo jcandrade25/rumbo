@@ -24,7 +24,13 @@ concurrency:
 jobs:
   pictures:
     runs-on: ${{ inputs.runner || 'macos-26' }} # both with an Apple chip: the map needs its graphics
-    timeout-minutes: 90
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        screen: [iphone, car]
+    env:
+      SCREEN: ${{ matrix.screen }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,34 +54,17 @@ jobs:
             { grep -E "error:|warning: .*App/" out/build.txt | sort -u | head -80; tail -5 out/build.txt; exit 1; }
           grep -E "warning:" out/build.txt | grep -E "/App/|/RumboKit/" | sort -u | head -40 || true
 
-      - name: The screens of the iPhone
-        timeout-minutes: 25
-        run: |
-          mkdir -p out/iphone
-          bash scripts/simulator/screens.sh out/iphone 2>&1 | tee out/iphone/steps.txt
-          exit "${PIPESTATUS[0]}"
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: iphone
-          path: out/iphone
-          if-no-files-found: ignore
-          retention-days: 3
-
-      - name: The screen of the car
-        if: success() || failure()
+      - name: Take the pictures
         timeout-minutes: 35
         run: |
-          [ -d build/Build/Products/Debug-iphonesimulator/Rumbo.app ] || exit 1
-          mkdir -p out/car
-          bash scripts/simulator/car.sh out/car 2>&1 | tee out/car/steps.txt
+          mkdir -p "out/$SCREEN"
+          bash "scripts/simulator/$SCREEN.sh" "out/$SCREEN" 2>&1 | tee "out/$SCREEN/steps.txt"
           exit "${PIPESTATUS[0]}"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: car
-          path: out/car
+          name: ${{ matrix.screen }}
+          path: out/${{ matrix.screen }}
           if-no-files-found: ignore
           retention-days: 3

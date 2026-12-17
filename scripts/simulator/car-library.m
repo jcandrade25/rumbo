@@ -52,7 +52,7 @@ static void sayIcons(int times) {
                     CGRect box = [one convertRect:one.bounds toView:nil];
                     if (box.size.width < 30 || size.width < 1 || size.height < 1) return;
                     NSLog(@"car-library: icon %@ at %.3f %.3f", ((id (*)(id, SEL))objc_msgSend)(icon, sel_registerName("displayName")),
-                          CGRectGetMidX(box) / size.width, CGRectGetMidY(box) / size.height);
+                          (box.origin.x + box.size.width / 2) / size.width, (box.origin.y + box.size.height / 2) / size.height);
                 });
             }
         }

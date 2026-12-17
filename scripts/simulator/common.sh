@@ -1,4 +1,4 @@
-# Shared by screens.sh and car.sh, which read it from the folder of the project. bash 3.2, the one a Mac has.
+# Shared by iphone.sh and car.sh, which read it from the folder of the project. bash 3.2, the one a Mac has.
 
 APP=build/Build/Products/Debug-iphonesimulator/Rumbo.app
 [ -d "$APP" ] || { echo "No app in $APP: build it first" >&2; exit 2; }
@@ -53,7 +53,9 @@ print(*max(pros)[2:])' 2>/dev/null) && break
   most 420 xcrun simctl boot "$UDID"; most 420 xcrun simctl bootstatus "$UDID" -b | tail -1
   twice 420 xcrun simctl install "$UDID" "$APP" || fail "the app did not install"
   twice 120 xcrun simctl privacy "$UDID" grant location "$BUNDLE"
-  most 60 xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
+  most 60 xcrun simctl status_bar "$UDID" override --batteryState discharging --batteryLevel 100 --cellularBars 4 --wifiBars 3
+  # The keyboard would show its lesson on sliding instead of its keys.
+  most 60 xcrun simctl spawn "$UDID" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
   DATA=$(twice 60 xcrun simctl get_app_container "$UDID" "$BUNDLE" data)
   say "the iPhone is on: iOS ${found/ com.apple.CoreSimulator.SimDeviceType./, }, Xcode $XCODE"
 }

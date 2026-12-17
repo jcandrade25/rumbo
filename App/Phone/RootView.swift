@@ -23,7 +23,6 @@ struct RootView: View {
         }
         .animation(.easeOut(duration: 0.2), value: store.phase)
         .animation(.easeOut(duration: 0.2), value: store.notice)
-        .preferredColorScheme(.dark) // the panels are always dark; the map looks at the iPhone by itself
         .persistentSystemOverlays(store.phase == .driving ? .hidden : .automatic)
         .onChange(of: store.phase, initial: true) { _, phase in
             UIApplication.shared.isIdleTimerDisabled = phase == .driving // the screen stays on during a trip

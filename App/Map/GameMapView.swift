@@ -95,6 +95,8 @@ final class GameMapView: UIView, ObservableObject {
             .sink { [weak self] _ in self?.refresh() }.store(in: &subscriptions)
         NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refreshLook() }.store(in: &subscriptions)
+        // The first style is ready before there is a delegate to tell.
+        if let style = map.style { mapView(map, didFinishLoading: style) }
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError("not used") }
@@ -133,7 +135,8 @@ final class GameMapView: UIView, ObservableObject {
         center.publisher(for: UIScene.willEnterForegroundNotification, object: scene).sink { [weak self] _ in self?.setAwake(true) }.store(in: &sceneSubscriptions)
         center.publisher(for: UIScene.didEnterBackgroundNotification, object: scene).sink { [weak self] _ in self?.setAwake(false) }.store(in: &sceneSubscriptions)
         if screen == .phone {
-            // The window is always dark, so that the clock reads over the map: the scene says what the iPhone looks like.
+            // The window is always dark, for the panels and the clock: the scene still says what the iPhone looks like.
+            window.overrideUserInterfaceStyle = .dark
             screenStyle = scene.traitCollection.userInterfaceStyle
             scene.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (scene: UIWindowScene, _: UITraitCollection) in
                 self?.screenStyle = scene.traitCollection.userInterfaceStyle

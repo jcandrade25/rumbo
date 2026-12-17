@@ -1,5 +1,5 @@
 #!/bin/bash
-# Pictures of every screen of the app on a simulated iPhone: bash scripts/simulator/screens.sh out/iphone
+# Pictures of every screen of the app on a simulated iPhone: bash scripts/simulator/iphone.sh out/iphone
 # Build it first, as .github/workflows/app.yml does.
 set -u
 cd "$(dirname "$0")/../.." || exit 2
