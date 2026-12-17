@@ -94,7 +94,9 @@ moment() {
   until_wrote "$ready" 90 || miss
   sleep "$wait"
 }
+[ "$XCODE" -lt 27 ] && icons="0.066 0.89" pan="0.945 0.358" || icons="0.037 0.945" pan="0.969 0.677" # at the bottom of the side, and over the map
 moment map "MAP car drawn" 6; shot external map-night
+tap $pan 4; shot external pan; tap_on Listo 3; shot external pan-over
 moment map "MAP car drawn" 6 -look day; shot external map-day
 moment places "MAP car drawn" 10; shot external places
 moment fuel "MAP car drawn" 14; shot external near
@@ -108,6 +110,9 @@ moment drive "DEMO driving" 8 -RumboAhead 2600 -look day; shot external drive-da
 moment arrive ARRIVED 2; shot external arrived
 sleep 14; shot external after # nobody touched it: it is back at the map
 
+# Something that went wrong. It leaves by itself after 6 s.
+moment island "ROUTE refused" 1; shot external notice 1 6
+
 # A trip ended by hand.
 moment drive "DEMO driving" 4 -RumboAhead 700
 tap_on Terminar 4; shot external ended
@@ -115,7 +120,6 @@ wrote "TRIP ends by hand" || miss
 
 # A whole trip with nothing but touches: home from the list, the way there, another app in front for a while, a look at the
 # way to some fuel, the arrival.
-[ "$XCODE" -lt 27 ] && icons="0.066 0.89" || icons="0.037 0.945" # the button at the bottom of the side
 moment places "MAP car drawn" 10
 tap_on "row 1" 1; until_wrote ROUTES 60 || miss; sleep 5; shot external trip-routes
 tap_on Ir 1; until_wrote "TRIP starts" 20 || miss; sleep 8; shot external trip-starts

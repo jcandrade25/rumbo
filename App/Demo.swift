@@ -6,12 +6,13 @@ import RumboKit
 @MainActor
 final class Demo {
     static let shared = Demo()
-    /// map, card, fuel, places, trips, search, settings, choose, drive or arrive.
+    /// map, card, fuel, places, trips, search, settings, choose, drive, arrive or island, where no road goes.
     nonisolated static let stage = UserDefaults.standard.string(forKey: "RumboDemo")
 
     /// In Cartagena: next to the Centro Histórico, and the hospital at the other end of Bocagrande.
     static let beginning = Coordinate(10.4225, -75.5440)
     static let end = Place(name: "Nuevo Hospital de Bocagrande", detail: "Calle 5 # 6-49, Castillogrande", coordinate: Coordinate(10.3956, -75.5560), picture: "health")
+    static let island = Place(name: "San Andrés", detail: "Isla de San Andrés", coordinate: Coordinate(12.5847, -81.7006))
     static let card = Place(name: "Castillo San Felipe de Barajas", detail: "Pie del Cerro, Cartagena", coordinate: Coordinate(10.4226, -75.5392), picture: "photo")
 
     static var book: PlaceBook {
@@ -48,6 +49,12 @@ final class Demo {
         guard let stage = Self.stage else { return }
         Diagnostics.log("STAGE \(stage)")
         NavigationStore.shared.location.stand(at: Self.beginning, course: 200)
+        if stage == "island" {
+            Task {
+                try? await Task.sleep(for: .seconds(6)) // the car has time to open
+                NavigationStore.shared.plan(to: Self.island)
+            }
+        }
         guard ["choose", "drive", "arrive"].contains(stage) else { return }
         Task {
             let store = NavigationStore.shared
