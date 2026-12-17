@@ -53,15 +53,6 @@ open_in_car() {
   fail "the app did not open in the car"
 }
 
-if [ "$XCODE" -ge 27 ]; then
-  # The IPA of the iPhone is built with Xcode 26, and iOS treats an app by the SDK it was built with.
-  for file in "$APP/Rumbo" "$APP"/*.dylib; do
-    [ -f "$file" ] || continue
-    xcrun vtool -set-build-version iossim 26.0 26.5 -replace -output "$file.new" "$file" && mv "$file.new" "$file" && chmod +x "$file"
-    codesign -f -s - "$file"
-  done
-  codesign -f -s - --preserve-metadata=entitlements "$APP"
-fi
 xcrun clang -fobjc-arc -framework Foundation -o build/car-session scripts/simulator/car-session.m || exit 2
 xcrun -sdk iphonesimulator clang -arch "$(uname -m)" -mios-simulator-version-min=26.0 -dynamiclib \
   -framework Foundation -o build/car-library.dylib scripts/simulator/car-library.m || exit 2

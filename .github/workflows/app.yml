@@ -7,17 +7,23 @@ on:
     branches-ignore: ['probe/**']
     paths: [App/**, Packages/RumboKit/Sources/**, project.yml, scripts/simulator/**, .github/workflows/app.yml]
   workflow_dispatch:
+    inputs:
+      runner:
+        description: macos-26 has the car's 800x480 screen; xcode-27 has iOS 27
+        type: choice
+        options: [macos-26, xcode-27]
+        default: macos-26
 
 permissions:
   contents: read
 
 concurrency:
-  group: app-${{ github.ref }}
+  group: app-${{ github.ref }}-${{ inputs.runner || 'macos-26' }}
   cancel-in-progress: true
 
 jobs:
   pictures:
-    runs-on: macos-26 # with an Apple chip: the map needs its graphics
+    runs-on: ${{ inputs.runner || 'macos-26' }} # both with an Apple chip: the map needs its graphics
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

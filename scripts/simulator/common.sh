@@ -25,6 +25,16 @@ except subprocess.TimeoutExpired:
 }
 twice() { most "$@" || most "$@"; } # a slow Mac may not answer the first time
 
+if [ "$XCODE" -ge 27 ]; then
+  # The IPA of the iPhone is built with Xcode 26, and iOS treats an app by the SDK it was built with.
+  for file in "$APP/Rumbo" "$APP"/*.dylib; do
+    [ -f "$file" ] || continue
+    xcrun vtool -set-build-version iossim 26.0 26.5 -replace -output "$file.new" "$file" && mv "$file.new" "$file" && chmod +x "$file"
+    codesign -f -s - "$file"
+  done
+  codesign -f -s - --preserve-metadata=entitlements "$APP"
+fi
+
 # The newest iPhone Pro that the newest iOS of this Mac runs, made from scratch, with the app in it.
 new_iphone() {
   local found=
