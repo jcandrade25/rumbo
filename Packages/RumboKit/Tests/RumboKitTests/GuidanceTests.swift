@@ -200,13 +200,19 @@ struct GuidanceTests {
 
     /// Whole drives with the errors of a real GPS: the route is never lost nor skipped, and the car arrives once.
     @Test func followsEveryShapeOfRoad() throws {
-        let roads = try [("town", #require(Sample.town()), 0.0), ("avenue", #require(Sample.avenue(back: 700)), -3.3), ("avenue, near", #require(Sample.avenue(back: 150)), -3.3),
-                         ("roundabout", #require(Sample.roundabout()), 1.5), ("ramp", #require(Sample.ramp()), 1.5)]
-        for (name, route, lane) in roads {
+        let roads: [(String, Route, Double, Double?)] = try [
+            ("town", #require(Sample.town()), 0, nil), ("avenue", #require(Sample.avenue(back: 700)), -3.3, nil), ("avenue, near", #require(Sample.avenue(back: 150)), -3.3, nil),
+            ("roundabout", #require(Sample.roundabout()), 1.5, nil), ("ramp", #require(Sample.ramp()), 1.5, nil),
+            // And with a red light on the way.
+            ("town, light", #require(Sample.town()), 0, 480), ("avenue, light", #require(Sample.avenue(back: 700)), -3.3, 700),
+            ("avenue, light across from the end", #require(Sample.avenue(back: 150)), -3.3, 650),
+            ("roundabout, light", #require(Sample.roundabout()), 1.5, 290), ("ramp, light", #require(Sample.ramp()), 1.5, 390),
+        ]
+        for (name, route, lane, light) in roads {
             var lost = 0, skipped = 0, early = 0, never = 0
             for seed in 1...200 {
                 var guidance = Guidance(route: route), worst = 0.0, arrived: Double?, strayed = false
-                for (metres, fix) in Sample.drive(route, lane: lane, seed: UInt64(seed)) {
+                for (metres, fix) in Sample.drive(route, lane: lane, light: light, seed: UInt64(seed)) {
                     let now = guidance.update(with: fix)
                     if now.status == .arrived { arrived = metres; break }
                     if now.status == .lost { strayed = true }
@@ -303,12 +309,22 @@ struct PatienceTests {
     @Test func aTripNobodyEndedEndsByItself() {
         var parking = Parking(at: 0)
         parking.saw(speed: 12, at: 100)
-        parking.saw(speed: 1.4, at: 180) // on foot
-        #expect(!parking.isOver(at: 200, left: 300, inCar: false, watched: false))
-        #expect(parking.isOver(at: 221, left: 300, inCar: false, watched: false))
-        #expect(!parking.isOver(at: 221, left: 300, inCar: false, watched: true))
-        #expect(!parking.isOver(at: 1200, left: 9000, inCar: false, watched: false)) // a traffic jam
-        #expect(parking.isOver(at: 1301, left: 9000, inCar: false, watched: false))
-        #expect(!parking.isOver(at: 9999, left: 300, inCar: true, watched: false))
+        parking.saw(speed: 1.4, at: 380) // on foot
+        #expect(!parking.isOver(at: 399, left: 100, inCar: false, watched: false))
+        #expect(parking.isOver(at: 401, left: 100, inCar: false, watched: false))
+        #expect(!parking.isOver(at: 401, left: 100, inCar: false, watched: true))
+        #expect(!parking.isOver(at: 1299, left: 300, inCar: false, watched: false)) // there are turns still to come
+        #expect(parking.isOver(at: 1301, left: 300, inCar: false, watched: false))
+        #expect(!parking.isOver(at: 9999, left: 100, inCar: true, watched: false))
+    }
+
+    /// A quarter of an hour in a queue, a little at a time and never over 14 km/h.
+    @Test func aQueueIsNotACarPark() {
+        var parking = Parking(at: 0), ended: Double?
+        for second in stride(from: 0.0, through: 900, by: 1) {
+            parking.saw(speed: second.truncatingRemainder(dividingBy: 90) < 8 ? 3.8 : 0, at: second)
+            if ended == nil, parking.isOver(at: second, left: 120, inCar: false, watched: false) { ended = second }
+        }
+        #expect(ended == nil)
     }
 }
