@@ -175,9 +175,8 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
             choice.userInfo = index
             return choice
         }
-        let trip = CPTrip(origin: item(routes.first?.line.first ?? place.coordinate, "Aquí"), destination: item(place.coordinate, place.name), routeChoices: choices)
-        trip.destinationNameVariants = [place.name]
-        return trip
+        // Not its destinationNameVariants: iOS 27.2 closes the app when they are set. The car takes the name of the place.
+        return CPTrip(origin: item(routes.first?.line.first ?? place.coordinate, "Aquí"), destination: item(place.coordinate, place.name), routeChoices: choices)
     }
 
     private func show(_ offer: NavigationStore.Offer, on base: CPMapTemplate) {
