@@ -57,17 +57,6 @@ public struct VoicePlanner: Sendable {
     }
 }
 
-extension TripProgress {
-    /// How near the next turn is, in the same steps in which the voice speaks of it.
-    public enum Nearness: Equatable, Sendable { case far, ahead, near, here }
-
-    public func nearness(at speed: Double) -> Nearness {
-        if toStep <= VoicePlanner.now(at: speed) { return .here }
-        if toStep <= VoicePlanner.soon.upperBound { return .near }
-        return toStep <= VoicePlanner.early.upperBound ? .ahead : .far
-    }
-}
-
 extension Step {
     /// "Gira a la derecha por la Carrera 4".
     var said: String { onto.isEmpty ? action : "\(action) \(onto)" }

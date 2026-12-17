@@ -35,16 +35,6 @@ struct VoiceTests {
         #expect(said.contains("Sigue 1,9 kilómetros por la M-40") || said.contains("Sigue 2 kilómetros por la M-40"))
     }
 
-    /// The screens of the car hear that a turn is near when its driver does.
-    @Test func howNearATurnIs() {
-        func nearness(_ metres: Double, at speed: Double) -> TripProgress.Nearness {
-            TripProgress(status: .onRoute, step: 0, toStep: metres, remaining: metres, remainingTime: 0, driven: 0, awayFromRoute: 0).nearness(at: speed)
-        }
-        #expect([3000, 1500, 400, 80].map { nearness($0, at: 10) } == [.far, .ahead, .near, .here])
-        #expect(nearness(110, at: 10) == .near)
-        #expect(nearness(110, at: 25) == .here) // on a highway it comes sooner
-    }
-
     @Test func twoTurnsInARowAreSaidTogether() throws {
         let a = Sample.start, b = Geometry.offset(a, bearing: 0, by: 400), c = Geometry.offset(b, bearing: 90, by: 60), d = Geometry.offset(c, bearing: 0, by: 400)
         let route = try #require(Route(name: "x", distance: 860, time: 100, legs: [
