@@ -23,7 +23,7 @@ public struct VoicePlanner: Sendable {
     static func now(at speed: Double) -> Double { min(max(speed * 8, 45), 120) }
 
     /// What to say at this position, if anything: the most urgent thing only.
-    public mutating func call(route: Route, progress: Progress, speed: Double) -> Call? {
+    public mutating func call(route: Route, progress: TripProgress, speed: Double) -> Call? {
         guard let index = progress.step, route.steps.indices.contains(index) else { return nil }
         let here = route.steps[index], d = progress.toStep, before = step
         step = index

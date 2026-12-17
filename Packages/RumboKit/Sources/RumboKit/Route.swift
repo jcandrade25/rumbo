@@ -71,22 +71,9 @@ public struct Route: Identifiable, Equatable, Sendable {
     }
 
     public func match(_ c: Coordinate, in range: Range<Int>? = nil) -> Match? {
-        guard line.count > 1 else { return nil }
-        let all = 0..<(line.count - 1)
-        // Flat metres around the position: a segment is short enough for that.
-        let kx = cos(c.latitude * .pi / 180) * .pi / 180 * Geometry.radius, ky = .pi / 180 * Geometry.radius
-        var best: Match?
-        for i in range.map({ $0.clamped(to: all) }) ?? all {
-            let ax = (line[i].longitude - c.longitude) * kx, ay = (line[i].latitude - c.latitude) * ky
-            let dx = (line[i + 1].longitude - line[i].longitude) * kx, dy = (line[i + 1].latitude - line[i].latitude) * ky
-            let size = dx * dx + dy * dy
-            let t = size > 0 ? min(max(-(ax * dx + ay * dy) / size, 0), 1) : 0
-            let x = ax + dx * t, y = ay + dy * t, d = (x * x + y * y).squareRoot()
-            if best == nil || d < best!.distance {
-                best = Match(distance: d, progress: cumulative[i] + (cumulative[i + 1] - cumulative[i]) * t, segment: i)
-            }
+        Geometry.nearest(to: c, on: line, in: range).map {
+            Match(distance: $0.distance, progress: cumulative[$0.segment] + (cumulative[$0.segment + 1] - cumulative[$0.segment]) * $0.along, segment: $0.segment)
         }
-        return best
     }
 
     /// The segment a number of metres from the beginning falls in.
@@ -108,11 +95,23 @@ public struct Route: Identifiable, Equatable, Sendable {
         return (here, Geometry.bearing(a, b))
     }
 
-    /// What is left to drive, from where the car is.
-    public func rest(from progress: Double) -> [Coordinate] {
+    /// What is left to drive, from where the car is, or only the next metres of it.
+    public func rest(from progress: Double, upTo metres: Double = .infinity) -> [Coordinate] {
         guard let here = point(at: progress) else { return line }
-        let next = segment(at: min(max(progress, 0), length)) + 1
-        return [here.coordinate] + line[min(next, line.count - 1)...]
+        let next = min(segment(at: min(max(progress, 0), length)) + 1, line.count - 1)
+        let last = progress + metres >= length ? line.count - 1 : max(segment(at: progress + metres), next)
+        return [here.coordinate] + line[next...last]
+    }
+
+    /// How much a roundabout turns the car between coming in and going out: 0 is straight on, 90 to the right. It goes
+    /// out where the route runs straight again.
+    public func roundaboutAngle(at entry: Double) -> Double? {
+        guard let before = point(at: entry - 30)?.bearing else { return nil }
+        for metres in stride(from: entry + 16, to: min(entry + 400, length - 30), by: 6) {
+            guard let a = point(at: metres)?.bearing, let b = point(at: metres + 15)?.bearing, let c = point(at: metres + 30)?.bearing else { return nil }
+            if abs(Geometry.angle(from: a, to: b)) < 9, abs(Geometry.angle(from: b, to: c)) < 9 { return Geometry.angle(from: before, to: c) }
+        }
+        return nil
     }
 
     /// The road the car is on: the one the last turn led onto.

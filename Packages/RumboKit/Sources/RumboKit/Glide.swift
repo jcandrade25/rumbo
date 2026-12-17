@@ -11,9 +11,10 @@ public struct Glide: Sendable {
     public private(set) var pose: Pose?
     private var fix: Fix?
     private var route: Route?
-    /// Metres along the route: where the last position was and where the car is being drawn.
+    /// Metres along the route where the last position was.
     private var known: Double?
-    private var shown: Double?
+    /// Metres along the route where the car is being drawn. Nil off the route.
+    public private(set) var shown: Double?
     private var last: Double?
 
     /// After this long without a position the car waits where it is.

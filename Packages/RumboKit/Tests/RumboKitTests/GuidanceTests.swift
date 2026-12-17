@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import RumboKit
 
@@ -18,6 +19,41 @@ struct GeometryTests {
         #expect(abs((Geometry.cumulative(route.rest(from: 650)).last ?? 0) - 150) < 0.5)
         #expect(route.rest(from: 5000).count >= 2)
         #expect(route.point(at: -20)?.coordinate == route.line.first)
+    }
+
+    @Test func onlyTheNextMetresOfARoute() throws {
+        let route = try #require(Sample.town())
+        let next = Geometry.cumulative(route.rest(from: 110, upTo: 200)).last ?? 0
+        #expect(next > 130 && next <= 200)
+        #expect(route.rest(from: 110, upTo: 5000) == route.rest(from: 110))
+    }
+
+    /// The whole route fits in the space, and touches its sides.
+    @Test func seesARouteFromAbove() throws {
+        let route = try #require(Sample.town())
+        let view = try #require(Geometry.overview(of: route.line, width: 300, height: 400))
+        let metresPerPoint = 2 * Double.pi * Geometry.radius * cos(10.41 * .pi / 180) / (512 * pow(2, view.zoom))
+        #expect(abs(500 / metresPerPoint - 300) < 2)
+        let middle = Geometry.offset(Geometry.offset(Sample.start, bearing: 90, by: 250), bearing: 180, by: 150)
+        #expect(Geometry.distance(view.center, middle) < 1)
+        #expect(Geometry.overview(of: [Sample.start], width: 300, height: 400)?.zoom == 16.5)
+        #expect(Geometry.overview(of: [], width: 300, height: 400) == nil)
+    }
+
+    /// In from the south, around against the clock, and out towards the west: the third exit.
+    @Test func theWayOutOfARoundabout() throws {
+        let center = Sample.start, entry = Geometry.offset(center, bearing: 180, by: 20)
+        let around = stride(from: 180.0, through: -90, by: -10).map { Geometry.offset(center, bearing: $0, by: 20) }
+        for (exit, expected) in [(90.0, 90.0), (0, 0), (-90, -90)] {
+            let ring = Array(around.prefix(Int((180 - exit) / 10) + 1))
+            let out = Geometry.offset(center, bearing: exit, by: 200)
+            let route = try #require(Route(name: "x", distance: 400, time: 60, legs: [
+                Leg("En la glorieta, toma la salida", line: Sample.points(from: Geometry.offset(entry, bearing: 180, by: 150), to: entry)),
+                Leg("Tu destino está a la derecha", line: ring + [out]),
+            ]))
+            let angle = try #require(route.roundaboutAngle(at: 150))
+            #expect(abs(Geometry.angle(from: expected, to: angle)) < 12, "exit \(exit): \(angle)")
+        }
     }
 }
 

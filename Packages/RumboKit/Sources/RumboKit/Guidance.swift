@@ -22,7 +22,7 @@ public struct Fix: Equatable, Sendable {
 }
 
 /// What one position means for the trip.
-public struct Progress: Equatable, Sendable {
+public struct TripProgress: Equatable, Sendable {
     public enum Status: Equatable, Sendable {
         case onRoute
         /// Away from the route, with the evidence gathered so far.
@@ -80,7 +80,7 @@ public struct Guidance: Sendable {
 
     public init(route: Route) { self.route = route }
 
-    public mutating func update(with fix: Fix) -> Progress {
+    public mutating func update(with fix: Fix) -> TripProgress {
         let limit = RoutePolicy.limit(accuracy: fix.accuracy), trusted = RoutePolicy.trusts(accuracy: fix.accuracy)
         let reach = RoutePolicy.reach(speed: fix.speed, seconds: trustedTime.map { fix.time - $0 } ?? 0)
         // Near the last place first, because a route can pass over itself; all of it only when that does not fit.
@@ -125,11 +125,11 @@ public struct Guidance: Sendable {
         route.steps.firstIndex { $0.at + Self.passed > driven || $0.turn.isArrival }
     }
 
-    private func progress(_ status: Progress.Status, away: Double) -> Progress {
+    private func progress(_ status: TripProgress.Status, away: Double) -> TripProgress {
         let there = status == .arrived
         let step = there ? nil : nextStep(at: driven)
         let remaining = there ? 0 : max(route.length - driven, 0)
-        return Progress(status: status, step: step, toStep: step.map { max(route.steps[$0].at - driven, 0) } ?? 0,
+        return TripProgress(status: status, step: step, toStep: step.map { max(route.steps[$0].at - driven, 0) } ?? 0,
                         remaining: remaining, remainingTime: route.length > 0 ? route.time * remaining / route.length : 0,
                         driven: there ? route.length : driven, awayFromRoute: away)
     }

@@ -57,6 +57,43 @@ public enum Geometry {
         return out
     }
 
+    /// The nearest place of a line to a position: its segment, how far along it (0 to 1) and the metres between them.
+    public static func nearest(to c: Coordinate, on line: [Coordinate], in range: Range<Int>? = nil) -> (segment: Int, along: Double, distance: Double)? {
+        guard line.count > 1 else { return nil }
+        let all = 0..<(line.count - 1)
+        // Flat metres around the position: a segment is short enough for that.
+        let ky = .pi / 180 * radius, kx = cos(c.latitude * .pi / 180) * ky
+        var best: (segment: Int, along: Double, distance: Double)?
+        for i in range.map({ $0.clamped(to: all) }) ?? all {
+            let ax = (line[i].longitude - c.longitude) * kx, ay = (line[i].latitude - c.latitude) * ky
+            let dx = (line[i + 1].longitude - line[i].longitude) * kx, dy = (line[i + 1].latitude - line[i].latitude) * ky
+            let size = dx * dx + dy * dy
+            let t = size > 0 ? min(max(-(ax * dx + ay * dy) / size, 0), 1) : 0
+            let x = ax + dx * t, y = ay + dy * t, d = (x * x + y * y).squareRoot()
+            if best == nil || d < best!.distance { best = (i, t, d) }
+        }
+        return best
+    }
+
+    /// The view from straight above, north up, that shows some places in a space of that size. Zoom levels are MapLibre's.
+    public static func overview(of places: [Coordinate], width: Double, height: Double, closest: Double = 16.5) -> (center: Coordinate, zoom: Double)? {
+        guard let first = places.first, width > 0, height > 0 else { return nil }
+        // The flat world of web maps, from 0 to 1.
+        func flat(_ c: Coordinate) -> (x: Double, y: Double) {
+            ((c.longitude + 180) / 360, 0.5 - log(tan(.pi / 4 + c.latitude * .pi / 360)) / (2 * .pi))
+        }
+        var low = flat(first), high = low
+        for place in places {
+            let p = flat(place)
+            low = (min(low.x, p.x), min(low.y, p.y))
+            high = (max(high.x, p.x), max(high.y, p.y))
+        }
+        let world = 512.0
+        let zoom = min(log2(width / max((high.x - low.x) * world, 1e-12)), log2(height / max((high.y - low.y) * world, 1e-12)), closest)
+        let x = (low.x + high.x) / 2, y = (low.y + high.y) / 2
+        return (Coordinate((2 * atan(exp((0.5 - y) * 2 * .pi)) - .pi / 2) * 180 / .pi, x * 360 - 180), max(zoom, 0))
+    }
+
     /// The turn a line makes at one of its points, seen from `reach` metres before to `reach` metres after, because a
     /// corner is often drawn as a small curve. Nil at the ends.
     public static func turnAngle(in line: [Coordinate], at index: Int, reach: Double = 25) -> Double? {

@@ -36,6 +36,9 @@ extension Step {
         return turn.action
     }
 
+    /// For the turn after the next one: its road, or what to do.
+    public var brief: String { road.isEmpty ? action.startingLow : road }
+
     /// From the longest to the shortest: the car shows the longest one that fits.
     public var variants: [String] {
         if onto.isEmpty { return [action] }
@@ -113,6 +116,14 @@ public enum Words {
         let minutes = max(Int((seconds / 60).rounded()), 1)
         if minutes < 60 { return "\(minutes) min" }
         return minutes % 60 == 0 ? "\(minutes / 60) h" : "\(minutes / 60) h \(minutes % 60) min"
+    }
+
+    /// "12 minutos", "una hora y 5 minutos".
+    public static func spoken(time seconds: Double) -> String {
+        let all = max(Int((seconds / 60).rounded()), 1), hours = all / 60, minutes = all % 60
+        let h = hours == 1 ? "una hora" : "\(hours) horas", m = minutes == 1 ? "un minuto" : "\(minutes) minutos"
+        if hours == 0 { return m }
+        return minutes == 0 ? h : "\(h) y \(m)"
     }
 
     /// As it is said, in steps of fifty metres: "300 metros", "un kilómetro", "1,5 kilómetros".
