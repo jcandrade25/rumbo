@@ -8,7 +8,7 @@ rerouting, on a real map with the look of a video game's.*
 
 ## Qué hace
 
-- Busca lugares y direcciones, y lo que haya cerca: gasolina, comida, talleres, bancos, tiendas, salud, hoteles.
+- Busca lugares y direcciones, y lo que haya cerca: gasolina, comida, talleres, bancos, tiendas y salud.
 - Muestra hasta tres rutas con su tiempo, su distancia y si tienen peajes.
 - Guía con flecha, distancia, nombre de la calle y voz. La música baja mientras habla y vuelve sola.
 - Si te sales de la ruta, busca otra.
