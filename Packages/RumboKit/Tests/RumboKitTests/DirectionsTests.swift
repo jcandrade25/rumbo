@@ -153,10 +153,15 @@ struct DirectionsTests {
 
     /// In the list of routes of a small screen, "Por la Avenida San Martín" came out as "Por la Avenid…".
     @Test func aRouteIsToldByItsRoad() {
-        #expect(Words.through("Avenida San Martín") == ["Por la Avenida San Martín", "Por la Av. San Martín", "Avenida San Martín", "Av. San Martín"])
-        #expect(Words.through("Autopista Norte") == ["Por la Autopista Norte", "Por la Aut. Norte", "Autopista Norte", "Aut. Norte"])
+        #expect(Words.through("Avenida San Martín") == ["Por la Avenida San Martín", "Por la Av. San Martín", "Avenida San Martín", "Av. San Martín", "San Martín"])
+        #expect(Words.through("Autopista Norte") == ["Por la Autopista Norte", "Por la Aut. Norte", "Autopista Norte", "Aut. Norte", "Norte"])
         #expect(Words.through("Calle 25") == ["Por la Calle 25", "Calle 25"])
         #expect(Words.through("TransCaribe") == ["Por TransCaribe", "TransCaribe"])
+        // "Av. Blas de Lezo" came out as "Av. Blas de L…". A number alone would say nothing.
+        let shortest = ["Avenida Blas de Lezo": "Blas de Lezo", "Avenida 30 de Agosto": "30 de Agosto", "Calle de la Media Luna": "Media Luna",
+                        "Avenida del Ferrocarril": "Ferrocarril", "Avenida Carrera 68": "Carrera 68", "Carrera 17": "Cra. 17",
+                        "Avenida 6 Norte": "Av. 6 Norte", "Diagonal 25 G Bis": "Dg. 25 G Bis", "Puente Román": "Puente Román", "Avenida": "Av."]
+        for (road, name) in shortest { #expect(Words.through(road).last == name, "\(road)") }
     }
 }
 

@@ -141,6 +141,15 @@ public enum Words {
         return [road] + (shorter[String(first)].map { [$0 + road.dropFirst(first.count)] } ?? [])
     }
 
+    /// Its name alone, "Blas de Lezo", for where not even the short way fits. Nil when it has none, or only a number.
+    private static func bare(_ road: String) -> String? {
+        let words = road.split(separator: " ").map(String.init)
+        guard let kind = words.first, shorter[kind] != nil || kind == "Calle" else { return nil }
+        let name = words.dropFirst().drop { ["de", "del", "la", "las", "los", "a", "al"].contains($0) }
+        guard let first = name.first, first.first?.isNumber == false || name.dropFirst().first == "de" else { return nil } // "30 de Agosto"
+        return name.joined(separator: " ")
+    }
+
     /// Words in lines of at most that width. A word is never cut.
     public static func lines(_ words: String, width: Double, measure: (String) -> Double) -> [String] {
         words.split(separator: " ").reduce(into: []) { lines, word in
@@ -149,7 +158,7 @@ public enum Words {
     }
 
     /// How a route is told from the others. The car shows the first one that fits.
-    public static func through(_ road: String) -> [String] { forms(road).map { "Por " + withArticle($0) } + forms(road) }
+    public static func through(_ road: String) -> [String] { forms(road).map { "Por " + withArticle($0) } + forms(road) + [bare(road)].compactMap { $0 } }
 
     static func ordinal(_ n: Int) -> String {
         let words = ["primera", "segunda", "tercera", "cuarta", "quinta", "sexta", "séptima", "octava"]
