@@ -31,19 +31,21 @@ public struct ReroutePace: Sendable {
 
 /// Ends the trip that nobody ended: the car was parked before the end, and the GPS would go on for hours.
 public struct Parking: Sendable {
+    /// With so many metres left, whoever parked has arrived.
+    public static let near = 150.0
     private var drove: Double
 
     public init(at time: Double) { drove = time }
 
-    /// Faster than this goes a car, not somebody on foot.
+    /// Faster than this goes a car, also in a queue, and not somebody on foot.
     public mutating func saw(speed: Double, at time: Double) {
-        if speed > 5 { drove = time }
+        if speed > 3.5 { drove = time }
     }
 
     /// `left` are the metres to the end, `inCar` is CarPlay connected, and `watched` is the map in front on the iPhone.
     public func isOver(at time: Double, left: Double, inCar: Bool, watched: Bool) -> Bool {
         if inCar { return false } // the car turns CarPlay off
-        let patience = left > 600 ? (watched ? 3600.0 : 1200) : (watched ? 600 : 120)
+        let patience = left > Self.near ? (watched ? 3600.0 : 1200) : (watched ? 600 : 300)
         return time - drove > patience
     }
 }

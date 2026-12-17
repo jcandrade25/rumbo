@@ -77,6 +77,8 @@ public struct Guidance: Sendable {
     public private(set) var driven = 0.0
     private var strikes = 0
     private var lastTime: Double?
+    /// Where the car was heading when it last moved. Waiting at a red light it still looks that way.
+    private var heading: Double?
     /// The car has been on the route at least once.
     private var joined = false
 
@@ -90,6 +92,7 @@ public struct Guidance: Sendable {
         guard RoutePolicy.trusts(accuracy: fix.accuracy) else { return progress(.unclear, away: 0) }
         let limit = RoutePolicy.limit(accuracy: fix.accuracy)
         let reach = RoutePolicy.reach(speed: fix.speed, seconds: lastTime.map { fix.time - $0 } ?? 0)
+        if fix.speed > 2, let course = fix.course { heading = course }
         guard let match = find(fix, limit: limit, reach: reach) else { return progress(.onRoute, away: 0) }
         // More route than the car could have driven: it took a short cut.
         let jump = lastTime != nil && match.progress > driven + reach
@@ -119,7 +122,7 @@ public struct Guidance: Sendable {
     /// back beside itself or pass over itself; all of it only when nothing there fits.
     private func find(_ fix: Fix, limit: Double, reach: Double) -> Route.Match? {
         let near = route.segment(at: driven - 100)..<route.segment(at: driven + reach) + 1
-        if fix.speed > 2, let course = fix.course, let ahead = route.match(fix.coordinate, in: near, heading: course), ahead.distance <= limit { return ahead }
+        if let heading, let ahead = route.match(fix.coordinate, in: near, heading: heading), ahead.distance <= limit { return ahead }
         guard let here = route.match(fix.coordinate, in: near) else { return nil }
         if here.distance > limit, let anywhere = route.match(fix.coordinate), anywhere.distance < here.distance { return anywhere }
         return here
