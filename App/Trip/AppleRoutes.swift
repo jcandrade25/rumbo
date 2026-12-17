@@ -24,7 +24,7 @@ enum AppleRoutes {
         // Past the car park the directions go on walking.
         let legs = route.steps.prefix { $0.transportType != .walking }.map { Leg($0.instructions, line: line(of: $0.polyline)) }
         return Route(name: route.name, distance: route.distance, time: route.expectedTravelTime, legs: Array(legs),
-                     notices: route.advisoryNotices, hasTolls: route.hasTolls)
+                     notices: route.advisoryNotices.map(Directions.notice), hasTolls: route.hasTolls)
     }
 
     private static func line(of polyline: MKPolyline) -> [Coordinate] {

@@ -91,6 +91,10 @@ struct DirectionsTests {
         #expect(step.variants() == ["Turn right onto Main Street"])
     }
 
+    @Test func tollsGoByTheirNameHere() {
+        #expect(Directions.notice("Requiere cuotas. Hay que caminar para llegar al destino.") == "Tiene peajes. Hay que caminar para llegar al destino.")
+    }
+
     /// The screen of some cars has room for one or two lines. Next to the arrow, the road says more than the turn.
     @Test func theWordsFitInTheCard() {
         let step = Directions.step("Da vuelta a la izquierda por Avenida San Martín")

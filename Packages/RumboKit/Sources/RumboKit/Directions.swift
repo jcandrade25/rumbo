@@ -54,6 +54,9 @@ public enum Directions {
                     onto: onto(road, link: link, signs: match.signs.map(String.init) ?? "", parking: plain.contains("para entrar")))
     }
 
+    /// A warning about a whole route. Its word for tolls is the Mexican one, and here "cuotas" are instalments.
+    public static func notice(_ text: String) -> String { text.replacingOccurrences(of: "Requiere cuotas", with: "Tiene peajes") }
+
     private static func onto(_ road: String, link: String, signs: String, parking: Bool) -> String {
         if parking { return "para entrar al parqueadero" }
         if road.isEmpty { return signs.isEmpty ? "" : "hacia " + signs }
