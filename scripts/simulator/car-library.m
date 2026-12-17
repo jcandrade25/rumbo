@@ -32,7 +32,19 @@ static void addMissing(const char *framework, const char *owner, const char *nam
     if (found && !class_getInstanceMethod(found, selector)) class_addMethod(found, selector, with, types);
 }
 
-// 3. Says where things are, to touch them: a line "0.458 0.633 Rumbo" for each one on the screen now, written again every
+// 3. What draws Apple's cards does not know here that its screen is the one of a car, so UIKit gives it the top bar of an
+//    iPhone, which comes out empty: not even Apple's Configuración has its title. This gives it the bar of the cars.
+static Class (*barOfPhone)(id, SEL, id);
+static Class barOfCar(id self, SEL _cmd, id bar) {
+    return objc_getClass("_UINavigationBarVisualProviderCarPlaySolarium") ?: barOfPhone(self, _cmd, bar);
+}
+
+static void useBarOfCar(void) {
+    Method choice = class_getClassMethod(objc_getClass("UINavigationBar"), sel_registerName("_visualProviderClassForNavigationBar:"));
+    if (choice) barOfPhone = (Class (*)(id, SEL, id))method_setImplementation(choice, (IMP)barOfCar);
+}
+
+// 4. Says where things are, to touch them: a line "0.458 0.633 Rumbo" for each one on the screen now, written again every
 //    second. The icons go to /tmp/car-icons.txt and the words of Apple's cards to /tmp/car-words.txt. No class of UIKit
 //    is named in the code, because this library is loaded into programs that have no UIKit.
 typedef void (^Say)(CGRect box, NSString *words);
@@ -92,6 +104,7 @@ static void words(UIWindow *window, Say say) {
 
 __attribute__((constructor)) static void start(void) {
     if (strcmp(getprogname(), "CarPlayTemplateUIHost") == 0) {
+        useBarOfCar();
         keepSaying(@"/tmp/car-words.txt", words);
         return addMissing("/System/Library/PrivateFrameworks/CarPlaySupport.framework/CarPlaySupport", "CPSTemplateInstance",
                           "vehicleSupportsDestinationSharing", (IMP)no, "B16@0:8");

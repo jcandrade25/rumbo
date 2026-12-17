@@ -108,7 +108,13 @@ moment drive "DEMO driving" 8 -RumboAhead 2600 -look day; shot external drive-da
 moment arrive ARRIVED 2; shot external arrived
 sleep 14; shot external after # nobody touched it: it is back at the map
 
-# A whole trip with nothing but touches: home from the list, the way there, another app in front for a while, the arrival.
+# A trip ended by hand.
+moment drive "DEMO driving" 4 -RumboAhead 700
+tap_on Terminar 4; shot external ended
+wrote "TRIP ends by hand" || miss
+
+# A whole trip with nothing but touches: home from the list, the way there, another app in front for a while, a look at the
+# way to some fuel, the arrival.
 [ "$XCODE" -lt 27 ] && icons="0.066 0.89" || icons="0.037 0.945" # the button at the bottom of the side
 moment places "MAP car drawn" 10
 tap_on "row 1" 1; until_wrote ROUTES 60 || miss; sleep 5; shot external trip-routes
@@ -117,6 +123,10 @@ sleep 15; shot external trip-goes
 tap $icons 8; shot external trip-behind
 until_wrote "MAP car asleep" 5 || miss
 tap $(place icons Rumbo) 8; shot external trip-back
+tap_on Lugares 3; shot external trip-places
+tap_on "row 1" 10; shot external trip-fuel
+tap_on "row 1" 10; shot external trip-other
+tap_on Cancelar 4; shot external trip-on
 until_wrote ARRIVED 400 || miss; sleep 1; shot external trip-arrived 1 6 # the message of the arrival leaves by itself after 10 s
 tap_on Listo 4; shot external trip-after
 # What draws Apple's cards is a program apart: when it falls the car goes back to its icons.

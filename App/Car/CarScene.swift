@@ -120,8 +120,10 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
             base.leadingNavigationBarButtons = [word("Cancelar") { $0.store.cancel() }]
             base.trailingNavigationBarButtons = []
         } else {
-            base.leadingNavigationBarButtons = [store.trip == nil ? word("Lugares") { $0.showPlaces() } : word("Terminar") { $0.store.stop() }]
-            base.trailingNavigationBarButtons = [word("Buscar") { $0.showSearch() }]
+            let places = word("Lugares") { $0.showPlaces() }, search = word("Buscar") { $0.showSearch() }
+            // On the way, the car may not let anybody type: fuel and food are in the places.
+            base.leadingNavigationBarButtons = store.trip == nil ? [places] : [word("Terminar") { $0.store.stop() }]
+            base.trailingNavigationBarButtons = store.trip == nil ? [search] : [search, places]
         }
         // The first one moves the map; once it has been moved, it goes back to the car.
         let place = map.following ? button("pan") { $0.base?.showPanningInterface(animated: true) } : button("me") { $0.map?.recenter() }
@@ -301,9 +303,9 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
             }
             return item
         }
-        var sections: [CPListSection] = []
-        if !saved.isEmpty { sections.append(CPListSection(items: saved.map(item), header: "Guardados", sectionIndexTitle: nil)) }
-        sections.append(CPListSection(items: near, header: "Cerca", sectionIndexTitle: nil))
+        var sections = [CPListSection(items: near, header: "Cerca", sectionIndexTitle: nil)]
+        // On the way, what is near matters most, and some screens show two rows.
+        if !saved.isEmpty { sections.insert(CPListSection(items: saved.map(item), header: "Guardados", sectionIndexTitle: nil), at: store.trip == nil ? 0 : 1) }
         if !book.recents.isEmpty {
             sections.append(CPListSection(items: book.recents.prefix(8).map { item(Place($0)) }, header: "Últimos destinos", sectionIndexTitle: nil))
         }
