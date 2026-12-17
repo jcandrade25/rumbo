@@ -1,0 +1,144 @@
+import Testing
+@testable import RumboKit
+
+struct GeometryTests {
+    @Test func distancesAndBearings() {
+        let a = Coordinate(10.41, -75.54), b = Geometry.offset(a, bearing: 90, by: 1000)
+        #expect(abs(Geometry.distance(a, b) - 1000) < 0.5)
+        #expect(abs(Geometry.bearing(a, b) - 90) < 0.1)
+        #expect(Geometry.angle(from: 350, to: 10) == 20)
+        #expect(Geometry.angle(from: 10, to: 350) == -20)
+    }
+
+    @Test func aPointAlongTheRoute() throws {
+        let route = try #require(Sample.town())
+        let here = try #require(route.point(at: 600))
+        #expect(abs(here.bearing - 180) < 0.5)
+        #expect(abs(Geometry.distance(Sample.start, route.point(at: 120)!.coordinate) - 120) < 0.5)
+        #expect(abs((Geometry.cumulative(route.rest(from: 650)).last ?? 0) - 150) < 0.5)
+        #expect(route.rest(from: 5000).count >= 2)
+        #expect(route.point(at: -20)?.coordinate == route.line.first)
+    }
+}
+
+struct GuidanceTests {
+    @Test func countsDownToTheTurnAndThenToTheEnd() throws {
+        let route = try #require(Sample.town())
+        var guidance = Guidance(route: route)
+        let first = guidance.update(with: Sample.fix(route, 100, aside: 4, time: 0))
+        #expect(first.status == .onRoute)
+        #expect(first.step == 0)
+        #expect(abs(first.toStep - 400) < 2)
+        #expect(abs(first.remaining - 700) < 2)
+        #expect(abs(first.remainingTime - 70) < 1)
+        // Still the same turn while making it.
+        #expect(guidance.update(with: Sample.fix(route, 502, time: 40)).step == 0)
+        let after = guidance.update(with: Sample.fix(route, 520, time: 42))
+        #expect(after.step == 1)
+        #expect(abs(after.toStep - 280) < 2)
+    }
+
+    @Test func arrives() throws {
+        let route = try #require(Sample.town())
+        var guidance = Guidance(route: route)
+        #expect(guidance.update(with: Sample.fix(route, 750, time: 0)).status == .onRoute)
+        let end = guidance.update(with: Sample.fix(route, 780, time: 3))
+        #expect(end.status == .arrived)
+        #expect(end.remaining == 0)
+        #expect(end.step == nil)
+    }
+
+    @Test func threeSignsOfHavingLeftMakeANewRoute() throws {
+        let route = try #require(Sample.town())
+        var guidance = Guidance(route: route)
+        #expect(guidance.update(with: Sample.fix(route, 100, time: 0)).status == .onRoute)
+        // 40 m away is a sign each time.
+        #expect(guidance.update(with: Sample.fix(route, 110, aside: 40, time: 1)).status == .leaving(strikes: 1))
+        #expect(guidance.update(with: Sample.fix(route, 120, aside: 40, time: 2)).status == .leaving(strikes: 2))
+        #expect(guidance.update(with: Sample.fix(route, 130, aside: 40, time: 3)).status == .lost)
+    }
+
+    @Test func comingBackForgetsTheSigns() throws {
+        let route = try #require(Sample.town())
+        var guidance = Guidance(route: route)
+        _ = guidance.update(with: Sample.fix(route, 100, time: 0))
+        _ = guidance.update(with: Sample.fix(route, 110, aside: 40, time: 1))
+        _ = guidance.update(with: Sample.fix(route, 120, aside: 40, time: 2))
+        #expect(guidance.update(with: Sample.fix(route, 130, aside: 5, time: 3)).status == .onRoute)
+        #expect(guidance.update(with: Sample.fix(route, 140, aside: 40, time: 4)).status == .leaving(strikes: 1))
+    }
+
+    @Test func aPoorSignalNeverChangesTheRoute() throws {
+        let route = try #require(Sample.town())
+        var guidance = Guidance(route: route)
+        for second in 0..<8 {
+            let now = guidance.update(with: Sample.fix(route, 100, aside: 90, accuracy: 80, time: Double(second)))
+            #expect(now.status == .onRoute)
+        }
+    }
+
+    /// Standing in a car park away from the street is not having left the route.
+    @Test func waitsForTheCarToReachTheFirstStreet() throws {
+        let route = try #require(Sample.town())
+        var guidance = Guidance(route: route)
+        for second in 0..<10 {
+            #expect(guidance.update(with: Sample.fix(route, 0, aside: 70, speed: 1, time: Double(second))).status == .onRoute)
+        }
+        #expect(guidance.update(with: Sample.fix(route, 40, time: 12)).status == .onRoute)
+    }
+
+    /// A route that passes over itself: the car cannot have driven the loop in one second.
+    @Test func doesNotJumpAheadWhereTheRouteCrossesItself() throws {
+        let a = Sample.start, b = Geometry.offset(a, bearing: 90, by: 1000), c = Geometry.offset(b, bearing: 0, by: 600)
+        let d = Geometry.offset(c, bearing: 270, by: 500), e = Geometry.offset(d, bearing: 180, by: 1200)
+        let route = try #require(Route(name: "x", distance: 3300, time: 300, legs: [
+            Leg("Da vuelta a la izquierda", line: Sample.points(from: a, to: b)), Leg("Da vuelta a la izquierda", line: Sample.points(from: b, to: c)),
+            Leg("Da vuelta a la izquierda", line: Sample.points(from: c, to: d)), Leg("Tu destino está a la derecha", line: Sample.points(from: d, to: e)),
+        ]))
+        var guidance = Guidance(route: route)
+        _ = guidance.update(with: Sample.fix(route, 470, time: 0))
+        let crossing = guidance.update(with: Sample.fix(route, 499, aside: 3, time: 2))
+        #expect(abs(crossing.driven - 499) < 5)
+        #expect(crossing.status == .onRoute)
+        let onward = guidance.update(with: Sample.fix(route, 530, time: 5))
+        #expect(abs(onward.driven - 530) < 2)
+    }
+}
+
+struct GlideTests {
+    @Test func movesBetweenPositions() throws {
+        let route = try #require(Sample.town())
+        var glide = Glide()
+        glide.update(Sample.fix(route, 100, time: 10), on: route, driven: 100)
+        glide.frame(at: 10)
+        var last = 100.0
+        for tick in 1...30 {
+            let pose = try #require(glide.frame(at: 10 + Double(tick) / 30))
+            let along = Geometry.distance(Sample.start, pose.coordinate)
+            #expect(along >= last - 0.01)
+            last = along
+        }
+        // A second at 10 m/s.
+        #expect(abs(last - 110) < 1.5)
+    }
+
+    @Test func waitsWhenPositionsStopComing() throws {
+        let route = try #require(Sample.town())
+        var glide = Glide()
+        glide.update(Sample.fix(route, 100, time: 0), on: route, driven: 100)
+        for tick in 0...300 { glide.frame(at: Double(tick) / 30) }
+        let pose = try #require(glide.pose)
+        #expect(abs(Geometry.distance(Sample.start, pose.coordinate) - 116) < 2)
+    }
+
+    @Test func turnsTheShortWayAround() throws {
+        var glide = Glide()
+        glide.update(Fix(Sample.start, speed: 10, course: 350, time: 0))
+        glide.frame(at: 0)
+        glide.update(Fix(Sample.start, speed: 10, course: 10, time: 1))
+        for tick in 1...10 {
+            let bearing = try #require(glide.frame(at: 1 + Double(tick) / 30)).bearing
+            #expect(bearing >= 349.9 || bearing <= 10.1)
+        }
+    }
+}

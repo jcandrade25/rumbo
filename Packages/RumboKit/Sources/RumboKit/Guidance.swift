@@ -1,0 +1,136 @@
+import Foundation
+
+/// One position from the GPS.
+public struct Fix: Equatable, Sendable {
+    public var coordinate: Coordinate
+    /// Radius of the error, in metres.
+    public var accuracy: Double
+    /// Metres per second, never negative.
+    public var speed: Double
+    /// Where the car is heading. Nil when the GPS cannot tell, which is always so standing still.
+    public var course: Double?
+    /// Seconds of a clock that does not stop.
+    public var time: Double
+
+    public init(_ coordinate: Coordinate, accuracy: Double = 5, speed: Double = 0, course: Double? = nil, time: Double) {
+        self.coordinate = coordinate
+        self.accuracy = accuracy
+        self.speed = max(speed, 0)
+        self.course = course
+        self.time = time
+    }
+}
+
+/// What one position means for the trip.
+public struct Progress: Equatable, Sendable {
+    public enum Status: Equatable, Sendable {
+        case onRoute
+        /// Away from the route, with the evidence gathered so far.
+        case leaving(strikes: Int)
+        case lost
+        case arrived
+    }
+
+    public var status: Status
+    /// The next turn, as an index into the steps of the route. Nil on arrival.
+    public var step: Int?
+    public var toStep: Double
+    public var remaining: Double
+    public var remainingTime: Double
+    /// Metres driven along the route.
+    public var driven: Double
+    public var awayFromRoute: Double
+}
+
+/// The numbers that decide when a car left its route. They come from Horizon Maps for Android, by way of Horizon for iOS.
+enum RoutePolicy {
+    static let strikesToReroute = 3
+
+    /// A poor position never changes the route.
+    static func trusts(accuracy: Double) -> Bool { !accuracy.isFinite || accuracy <= 45 }
+
+    /// How far from the route still counts as being on it.
+    static func limit(accuracy: Double) -> Double {
+        max(30, (accuracy.isFinite && accuracy > 0 ? accuracy : 8) * 1.5 + 12)
+    }
+
+    /// Close to the route and driving away from it: a wrong turn that has just been made.
+    static func headsAway(distance: Double, speed: Double, angle: Double) -> Bool {
+        distance > 15 && speed > 4 && abs(angle) > 70
+    }
+
+    /// The most route the car could have driven in that time.
+    static func reach(speed: Double, seconds: Double) -> Double {
+        max(400, speed * 1.6 * max(seconds, 0) + 250)
+    }
+}
+
+/// Follows the car along one route.
+public struct Guidance: Sendable {
+    public let route: Route
+    public private(set) var driven = 0.0
+    private var strikes = 0
+    private var trustedTime: Double?
+    /// The car has been on the route at least once. Before that, standing in a car park is not having left it.
+    private var joined = false
+
+    /// A turn is over once the car is this far past it.
+    static let passed = 5.0
+    static let arrival = 30.0
+
+    public init(route: Route) { self.route = route }
+
+    public mutating func update(with fix: Fix) -> Progress {
+        let limit = RoutePolicy.limit(accuracy: fix.accuracy), trusted = RoutePolicy.trusts(accuracy: fix.accuracy)
+        let reach = RoutePolicy.reach(speed: fix.speed, seconds: trustedTime.map { fix.time - $0 } ?? 0)
+        // Near the last place first, because a route can pass over itself; all of it only when that does not fit.
+        var found = route.match(fix.coordinate, in: route.segment(at: driven - 100)..<route.segment(at: driven + reach) + 1)
+        if found == nil || found!.distance > limit, let anywhere = route.match(fix.coordinate),
+           found == nil || anywhere.distance < found!.distance {
+            found = anywhere
+        }
+        guard let match = found else { return progress(.onRoute, away: 0) }
+        // More route than the car could have driven: it took a short cut.
+        let jump = trustedTime != nil && match.progress > driven + reach
+        let off = trusted && (match.distance > limit || jump)
+        var away = false
+        if let course = fix.course {
+            let road = Geometry.bearing(route.line[match.segment], route.line[match.segment + 1])
+            away = RoutePolicy.headsAway(distance: match.distance, speed: fix.speed, angle: Geometry.angle(from: road, to: course))
+        }
+        if !joined, off, fix.speed < 4 {
+            // Still on the way to the first street.
+        } else if off {
+            strikes += jump || match.distance > limit * 2 ? 2 : 1
+        } else if trusted, away {
+            strikes += 1
+        } else {
+            strikes = 0
+        }
+        if !off, !away {
+            driven = match.progress
+            trustedTime = fix.time
+            joined = true
+        }
+
+        if !off, route.length - driven <= Self.arrival { return progress(.arrived, away: match.distance) }
+        if strikes >= RoutePolicy.strikesToReroute {
+            strikes = 0
+            return progress(.lost, away: match.distance)
+        }
+        return progress(strikes > 0 ? .leaving(strikes: strikes) : .onRoute, away: match.distance)
+    }
+
+    func nextStep(at driven: Double) -> Int? {
+        route.steps.firstIndex { $0.at + Self.passed > driven || $0.turn.isArrival }
+    }
+
+    private func progress(_ status: Progress.Status, away: Double) -> Progress {
+        let there = status == .arrived
+        let step = there ? nil : nextStep(at: driven)
+        let remaining = there ? 0 : max(route.length - driven, 0)
+        return Progress(status: status, step: step, toStep: step.map { max(route.steps[$0].at - driven, 0) } ?? 0,
+                        remaining: remaining, remainingTime: route.length > 0 ? route.time * remaining / route.length : 0,
+                        driven: there ? route.length : driven, awayFromRoute: away)
+    }
+}

@@ -1,0 +1,126 @@
+import Foundation
+
+public enum Turn: String, Codable, CaseIterable, Sendable {
+    case depart, straight
+    case slightLeft, left, sharpLeft, keepLeft
+    case slightRight, right, sharpRight, keepRight
+    case uTurn
+    case exit, exitLeft, exitRight, merge
+    case ferry
+    case arrive, arriveLeft, arriveRight
+
+    public var isArrival: Bool { self == .arrive || self == .arriveLeft || self == .arriveRight }
+
+    /// What the line of the route does, for directions whose words say nothing.
+    public init(angle: Double?) {
+        guard let angle else { self = .straight; return }
+        switch (abs(angle), angle > 0) {
+        case (..<22, _): self = .straight
+        case (..<50, let right): self = right ? .slightRight : .slightLeft
+        case (..<125, let right): self = right ? .right : .left
+        case (..<165, let right): self = right ? .sharpRight : .sharpLeft
+        default: self = .uTurn
+        }
+    }
+}
+
+extension Step {
+    /// "Gira a la derecha".
+    public var action: String {
+        if !phrase.isEmpty { return phrase }
+        if roundabout {
+            if let n = Int(exit), turn != .uTurn { return "En la glorieta, toma la \(Words.ordinal(n)) salida" }
+            return "En la glorieta, \(turn.action.startingLow)"
+        }
+        if !exit.isEmpty { return turn.action.replacingOccurrences(of: "la salida", with: "la salida \(exit)") }
+        return turn.action
+    }
+
+    /// From the longest to the shortest: the car shows the longest one that fits.
+    public var variants: [String] {
+        if onto.isEmpty { return [action] }
+        return ["\(action) \(onto)", action] + (road.isEmpty ? [] : [road])
+    }
+}
+
+extension Turn {
+    var action: String {
+        switch self {
+        case .depart: return "Comienza la ruta"
+        case .straight: return "Sigue derecho"
+        case .slightLeft: return "Gira levemente a la izquierda"
+        case .left: return "Gira a la izquierda"
+        case .sharpLeft: return "Gira cerrado a la izquierda"
+        case .keepLeft: return "Mantente a la izquierda"
+        case .slightRight: return "Gira levemente a la derecha"
+        case .right: return "Gira a la derecha"
+        case .sharpRight: return "Gira cerrado a la derecha"
+        case .keepRight: return "Mantente a la derecha"
+        case .uTurn: return "Da la vuelta en U"
+        case .exit: return "Toma la salida"
+        case .exitLeft: return "Toma la salida a la izquierda"
+        case .exitRight: return "Toma la salida a la derecha"
+        case .merge: return "Incorpórate"
+        case .ferry: return "Toma el ferri"
+        case .arrive: return "Llegas a tu destino"
+        case .arriveLeft: return "Tu destino está a la izquierda"
+        case .arriveRight: return "Tu destino está a la derecha"
+        }
+    }
+}
+
+/// Spanish for the screen and for the voice.
+public enum Words {
+    private static let feminine: Set<String> = [
+        "calle", "cl", "carrera", "cra", "kr", "avenida", "av", "ave", "autopista", "autovia", "transversal", "diagonal", "via", "variante",
+        "circunvalar", "carretera", "ronda", "glorieta", "rotonda", "plaza", "ruta", "troncal", "calzada", "perimetral", "rambla", "travesia",
+    ]
+    private static let masculine: Set<String> = [
+        "paseo", "camino", "puente", "tunel", "anillo", "bulevar", "boulevard", "callejon", "pasaje", "corredor", "viaducto", "parque", "aeropuerto",
+    ]
+
+    /// "la Carrera 4", "el Puente Román", and the name alone when its first word does not tell.
+    public static func withArticle(_ road: String) -> String {
+        let first = road.split(whereSeparator: { $0 == " " || $0 == "." }).first.map(String.init) ?? ""
+        // Highways known by a number: "25", "M-40".
+        if first.first?.isNumber == true { return "la vía " + road }
+        if first.contains(where: \.isNumber), first.first?.isUppercase == true { return "la " + road }
+        let plain = first.lowercased().folding(options: .diacriticInsensitive, locale: nil)
+        if feminine.contains(plain) { return "la " + road }
+        if masculine.contains(plain) { return "el " + road }
+        return road
+    }
+
+    static func ordinal(_ n: Int) -> String {
+        let words = ["primera", "segunda", "tercera", "cuarta", "quinta", "sexta", "séptima", "octava"]
+        return words.indices.contains(n - 1) ? words[n - 1] : "\(n).ª"
+    }
+
+    private static func decimal(_ value: Double) -> String {
+        let tenths = Int((value * 10).rounded())
+        return tenths % 10 == 0 ? "\(tenths / 10)" : "\(tenths / 10),\(tenths % 10)"
+    }
+
+    /// "320 m", "1,2 km", "18 km".
+    public static func distance(_ metres: Double) -> String {
+        let m = max(metres, 0), tens = Int((m / 10).rounded()) * 10
+        if tens < 1000 { return "\(tens) m" }
+        return m < 9_950 ? "\(decimal(m / 1000)) km" : "\(Int((m / 1000).rounded())) km"
+    }
+
+    /// "12 min", "1 h 5 min".
+    public static func time(_ seconds: Double) -> String {
+        let minutes = max(Int((seconds / 60).rounded()), 1)
+        if minutes < 60 { return "\(minutes) min" }
+        return minutes % 60 == 0 ? "\(minutes / 60) h" : "\(minutes / 60) h \(minutes % 60) min"
+    }
+
+    /// As it is said, in steps of fifty metres: "300 metros", "un kilómetro", "1,5 kilómetros".
+    public static func spoken(_ metres: Double) -> String {
+        let fifties = Int((metres / 50).rounded()) * 50
+        if fifties < 1000 { return "\(max(fifties, 50)) metros" }
+        if metres >= 9_950 { return "\(Int((metres / 1000).rounded())) kilómetros" }
+        let text = decimal(metres / 1000)
+        return text == "1" ? "un kilómetro" : "\(text) kilómetros"
+    }
+}
