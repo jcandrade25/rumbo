@@ -526,7 +526,7 @@ final class GameMapView: UIView, ObservableObject {
     }
 }
 
-extension GameMapView: MLNMapViewDelegate {
+extension GameMapView: @preconcurrency MLNMapViewDelegate {
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
         for name in MarkerArt.names { style.setImage(MarkerArt.image(name), forName: name) }
         drawn = nil

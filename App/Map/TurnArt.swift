@@ -131,7 +131,7 @@ enum TurnArt {
     }
 
     private static var back: Drawing {
-        var out = Drawing(end: 180)
+        let out = Drawing(end: 180)
         out.way.move(to: CGPoint(x: 18, y: 44))
         out.way.addLine(to: CGPoint(x: 18, y: 0))
         out.way.addArc(withCenter: .zero, radius: 18, startAngle: 0, endAngle: .pi, clockwise: false)
