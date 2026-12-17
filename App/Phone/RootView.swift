@@ -125,7 +125,7 @@ private struct ArrivedScreen: View {
         VStack(spacing: 0) {
             Spacer()
             VStack(spacing: 6) {
-                Text("¡LLEGASTE!").font(Theme.font(.digits, 54)).foregroundStyle(Color(0xFFD464)).edged().lineLimit(1).minimumScaleFactor(0.6)
+                Text("¡LLEGASTE!").font(Theme.font(.title, 54)).foregroundStyle(Color(0xFFD464)).edged().lineLimit(1).minimumScaleFactor(0.6)
                 Text(store.destination?.name ?? "").font(Theme.font(.text, 20)).foregroundStyle(Color.bright).multilineTextAlignment(.center)
             }
             .padding(.horizontal, 20).padding(.vertical, 22).frame(maxWidth: .infinity)

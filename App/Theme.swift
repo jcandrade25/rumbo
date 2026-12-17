@@ -17,7 +17,7 @@ enum Theme {
 
     // MARK: Letters
 
-    enum Letter: String { case menu, text, bold, digits }
+    enum Letter: String { case menu, text, bold, digits, title }
 
     private static let letters: [String: String] = folders.reversed().reduce(into: [:]) { all, folder in
         guard let data = try? Data(contentsOf: folder.appendingPathComponent("letters.json")),
