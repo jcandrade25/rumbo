@@ -89,10 +89,10 @@ open_app() {
 }
 appearance() { most 60 xcrun simctl ui "$UDID" appearance "$1"; }
 
-shot() { # external (the car) or internal (the iPhone), and a name; prints the file
+shot() { # external (the car) or internal (the iPhone), a name, how many tries and how long for each; prints the file
   local file; file="$OUT/$(date +%H%M%S)-$2.png"
-  for _ in 1 2 3 4 5 6; do # a busy Mac misses some, and then it does not answer at all
-    most 20 xcrun simctl io "$UDID" screenshot --display="$1" "$file" >/dev/null 2>&1 && break
+  for _ in $(seq "${3:-6}"); do # a busy Mac misses some, and then it does not answer at all
+    most "${4:-20}" xcrun simctl io "$UDID" screenshot --display="$1" "$file" >/dev/null 2>&1 && break
     rm -f "$file"
   done
   echo "$file"

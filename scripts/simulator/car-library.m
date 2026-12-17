@@ -1,5 +1,5 @@
 // Makes the Simulator's CarPlay behave like the one in a car. scripts/simulator/car.sh builds it and loads it into
-// CarPlay. It is never part of the app. Look for "car-library" in carplay.log.
+// CarPlay. It is never part of the app.
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
@@ -32,8 +32,11 @@ static void addMissing(const char *framework, const char *owner, const char *nam
     if (found && !class_getInstanceMethod(found, selector)) class_addMethod(found, selector, with, types);
 }
 
-// 3. Says where the icons are, to touch them: "icon Rumbo at 0.431 0.275". No class of UIKit is named in the code,
-//    because this library is loaded into programs that have no UIKit.
+// 3. Says where things are, to touch them: a line "0.458 0.633 Rumbo" for each one on the screen now, written again every
+//    second. The icons go to /tmp/car-icons.txt and the words of Apple's cards to /tmp/car-words.txt. No class of UIKit
+//    is named in the code, because this library is loaded into programs that have no UIKit.
+typedef void (^Say)(CGRect box, NSString *words);
+
 static void eachView(UIView *one, void (^visit)(UIView *)) {
     visit(one);
     for (UIView *child in one.subviews) eachView(child, visit);
@@ -43,58 +46,53 @@ static NSArray<UIWindow *> *windows(void) {
     return ((id (*)(id, SEL, BOOL, BOOL))objc_msgSend)(objc_getClass("UIWindow"), sel_registerName("allWindowsIncludingInternalWindows:onlyVisibleWindows:"), YES, YES);
 }
 
-static void sayIcons(int times) {
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        for (UIWindow *window in windows()) {
-            CGSize size = window.bounds.size;
-            eachView(window, ^(UIView *one) {
-                if (![one respondsToSelector:sel_registerName("icon")]) return;
-                id icon = ((id (*)(id, SEL))objc_msgSend)(one, sel_registerName("icon"));
-                if (![icon respondsToSelector:sel_registerName("displayName")]) return;
-                CGRect box = [one convertRect:one.bounds toView:nil];
-                if (box.size.width < 30 || size.width < 1 || size.height < 1) return;
-                NSLog(@"car-library: icon %@ at %.3f %.3f", ((id (*)(id, SEL))objc_msgSend)(icon, sel_registerName("displayName")),
-                      (box.origin.x + box.size.width / 2) / size.width, (box.origin.y + box.size.height / 2) / size.height);
-            });
-        }
-        if (times > 1) sayIcons(times - 1);
-    });
-}
-
-// 4. And where the words of the cards are, also to touch them: a line "0.281 0.763 Ir" for each in /tmp/car-words.txt,
-//    always the ones on the screen now. The rows of a list do not say their words, so they are "row 1", "row 2"...
-static void sayWords(void) {
+static void keepSaying(NSString *file, void (*look)(UIWindow *, Say)) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         NSMutableString *out = [NSMutableString string];
         for (UIWindow *window in windows()) {
             CGSize size = window.bounds.size;
             if (size.width < 1 || size.height < 1) continue;
-            NSMutableArray<NSNumber *> *rows = [NSMutableArray array];
-            void (^say)(CGRect, NSString *) = ^(CGRect box, NSString *words) {
-                [out appendFormat:@"%.3f %.3f %@\n", (box.origin.x + box.size.width / 2) / size.width, (box.origin.y + box.size.height / 2) / size.height, words];
-            };
-            eachView(window, ^(UIView *one) {
-                for (UIView *up = one; up; up = up.superview) if (up.hidden || up.alpha < 0.02) return;
-                CGRect box = [one convertRect:one.bounds toView:nil];
-                if (box.size.width < 4 || box.size.height < 4) return;
-                BOOL row = [one isKindOfClass:objc_getClass("UITableViewCell")] || [one isKindOfClass:objc_getClass("UICollectionViewCell")]; // iOS 26, iOS 27
-                if (row) [rows addObject:@(box.origin.y + box.size.height / 2)];
-                NSString *text = [one respondsToSelector:@selector(text)] ? [(UILabel *)one text] : nil;
-                if (text.length) say(box, text);
+            look(window, ^(CGRect box, NSString *words) {
+                double across = (box.origin.x + box.size.width / 2) / size.width, down = (box.origin.y + box.size.height / 2) / size.height;
+                if (across > 0 && across < 1 && down > 0 && down < 1) [out appendFormat:@"%.3f %.3f %@\n", across, down, words];
             });
-            [rows sortUsingSelector:@selector(compare:)];
-            [rows enumerateObjectsUsingBlock:^(NSNumber *middle, NSUInteger at, BOOL *stop) {
-                say(CGRectMake(0, middle.doubleValue, size.width, 0), [NSString stringWithFormat:@"row %lu", (unsigned long)at + 1]);
-            }];
         }
-        [out writeToFile:@"/tmp/car-words.txt" atomically:YES encoding:NSUTF8StringEncoding error:nil];
-        sayWords();
+        [out writeToFile:file atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        keepSaying(file, look);
     });
+}
+
+static void icons(UIWindow *window, Say say) {
+    eachView(window, ^(UIView *one) {
+        if (![one respondsToSelector:sel_registerName("icon")]) return;
+        id icon = ((id (*)(id, SEL))objc_msgSend)(one, sel_registerName("icon"));
+        if (![icon respondsToSelector:sel_registerName("displayName")]) return;
+        CGRect box = [one convertRect:one.bounds toView:nil];
+        if (box.size.width >= 30) say(box, ((id (*)(id, SEL))objc_msgSend)(icon, sel_registerName("displayName")));
+    });
+}
+
+// The rows of a list do not say their words, so they are "row 1", "row 2"...
+static void words(UIWindow *window, Say say) {
+    NSMutableArray<NSNumber *> *rows = [NSMutableArray array];
+    eachView(window, ^(UIView *one) {
+        for (UIView *up = one; up; up = up.superview) if (up.hidden || up.alpha < 0.02) return;
+        CGRect box = [one convertRect:one.bounds toView:nil];
+        if (box.size.width < 4 || box.size.height < 4) return;
+        BOOL row = [one isKindOfClass:objc_getClass("UITableViewCell")] || [one isKindOfClass:objc_getClass("UICollectionViewCell")]; // iOS 26, iOS 27
+        if (row) [rows addObject:@(box.origin.y + box.size.height / 2)];
+        NSString *text = [one respondsToSelector:@selector(text)] ? [(UILabel *)one text] : nil;
+        if (text.length) say(box, text);
+    });
+    [rows sortUsingSelector:@selector(compare:)];
+    [rows enumerateObjectsUsingBlock:^(NSNumber *middle, NSUInteger at, BOOL *stop) {
+        say(CGRectMake(0, middle.doubleValue, window.bounds.size.width, 0), [NSString stringWithFormat:@"row %lu", (unsigned long)at + 1]);
+    }];
 }
 
 __attribute__((constructor)) static void start(void) {
     if (strcmp(getprogname(), "CarPlayTemplateUIHost") == 0) {
-        sayWords();
+        keepSaying(@"/tmp/car-words.txt", words);
         return addMissing("/System/Library/PrivateFrameworks/CarPlaySupport.framework/CarPlaySupport", "CPSTemplateInstance",
                           "vehicleSupportsDestinationSharing", (IMP)no, "B16@0:8");
     }
@@ -111,5 +109,5 @@ __attribute__((constructor)) static void start(void) {
         answerYes(classes[i], "finishedWelcome");
     }
     free(classes);
-    sayIcons(40);
+    keepSaying(@"/tmp/car-icons.txt", icons);
 }

@@ -32,30 +32,32 @@ connect_car() {
     for _ in $(seq 30); do
       sleep 3; first=$(shot external start)
       [ "$(stat -f %z "$first" 2>/dev/null || echo 0)" -gt 100000 ] && rm -f "$file" && return # black is a small file
+      rm -f "$first"
     done
   done
   fail "the car's screen stayed black"
 }
 tap() { echo "$1 $2" >&3; sleep "${3:-2}"; } # across and down, from 0 to 1, and how long to wait after it
+# Where something is on the car's screen now (car-library.m writes it): "icons" or "words", and which one.
+place() { grep -m1 -E "^[0-9.]+ [0-9.]+ $2$" "/tmp/car-$1.txt" 2>/dev/null | awk '{print $1, $2}'; }
 # Touches some words of Apple's cards once they are there, and waits: tap_on "Ir" 3
 tap_on() {
   local where
   for _ in $(seq 20); do
-    where=$(grep -m1 -E "^[0-9.]+ [0-9.]+ $1$" /tmp/car-words.txt 2>/dev/null | awk '{print $1, $2}')
+    where=$(place words "$1")
     [ -n "$where" ] && { tap $where "${2:-2}"; return; }
     sleep 1
   done
   say "the car has nothing that says \"$1\""
   miss
 }
-icon() { grep -aoE "car-library: icon Rumbo at [0-9.]+ [0-9.]+" "$OUT/carplay.log" | tail -1 | awk '{print $5, $6}'; }
 # Opens the app on the car from its icon, if it is not in front there: CarPlay starts it by itself, but behind the icons.
 open_in_car() {
   local where
   for _ in $(seq 8); do wrote "CAR connected" && break; sleep 1; done
   sleep 1; wrote "MAP car awake" && return
   for _ in 1 2 3 4; do
-    where=$(icon)
+    where=$(place icons Rumbo)
     if [ -n "$where" ]; then
       tap $where 1
       until_wrote "MAP car awake" 15 && return
@@ -75,12 +77,12 @@ rm -f build/touches; mkfifo build/touches; exec 3<>build/touches
 new_iphone
 appearance dark
 most 60 xcrun simctl spawn "$UDID" launchctl setenv DYLD_INSERT_LIBRARIES "$PWD/build/car-library.dylib"
-xcrun simctl spawn "$UDID" log stream --level info --style compact --predicate 'eventMessage CONTAINS "car-library" OR (process == "CarPlay" AND subsystem == "com.apple.CarPlayApp") OR process == "CarPlayTemplateUIHost" OR (process == "Rumbo" AND messageType >= 16)' > "$OUT/carplay.log" 2>&1 &
+xcrun simctl spawn "$UDID" log stream --level info --style compact --predicate '(process == "CarPlay" AND subsystem == "com.apple.CarPlayApp") OR process == "CarPlayTemplateUIHost" OR (process == "Rumbo" AND messageType >= 16)' > "$OUT/carplay.log" 2>&1 &
 sleep 5
 connect_car
 say "the car is connected"
-for _ in $(seq 20); do [ -n "$(icon)" ] && break; sleep 3; done
-say "its icon is at $(icon)"
+for _ in $(seq 20); do [ -n "$(place icons Rumbo)" ] && break; sleep 3; done
+say "its icon is at $(place icons Rumbo)"
 shot external icons
 
 # Each time from a fresh start: the stage, what the app writes when it is there, how long to wait then, and what to open
@@ -114,8 +116,8 @@ tap_on Ir 1; until_wrote "TRIP starts" 20 || miss; sleep 8; shot external trip-s
 sleep 15; shot external trip-goes
 tap $icons 8; shot external trip-behind
 until_wrote "MAP car asleep" 5 || miss
-tap $(icon) 8; shot external trip-back
-until_wrote ARRIVED 400 || miss; sleep 1; shot external trip-arrived
+tap $(place icons Rumbo) 8; shot external trip-back
+until_wrote ARRIVED 400 || miss; sleep 1; shot external trip-arrived 1 6 # the message of the arrival leaves by itself after 10 s
 tap_on Listo 4; shot external trip-after
 # What draws Apple's cards is a program apart: when it falls the car goes back to its icons.
 fell=$(grep -ac "CarPlayTemplateUIHost.*Terminating app" "$OUT/carplay.log")
