@@ -145,7 +145,8 @@ final class GameMapView: UIView, ObservableObject {
                 self?.screenStyle = scene.traitCollection.userInterfaceStyle
             }
         }
-        setAwake(scene.activationState != .background)
+        // CarPlay also starts the app behind another one, and then its scene is not even in the background yet.
+        setAwake([.foregroundActive, .foregroundInactive].contains(scene.activationState))
     }
 
     private func setAwake(_ on: Bool) {

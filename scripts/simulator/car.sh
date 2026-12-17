@@ -37,16 +37,28 @@ connect_car() {
   fail "the car's screen stayed black"
 }
 tap() { echo "$1 $2" >&3; sleep "${3:-2}"; } # across and down, from 0 to 1, and how long to wait after it
+# Touches some words of Apple's cards once they are there, and waits: tap_on "Ir" 3
+tap_on() {
+  local where
+  for _ in $(seq 20); do
+    where=$(grep -m1 -E "^[0-9.]+ [0-9.]+ $1$" /tmp/car-words.txt 2>/dev/null | awk '{print $1, $2}')
+    [ -n "$where" ] && { tap $where "${2:-2}"; return; }
+    sleep 1
+  done
+  say "the car has nothing that says \"$1\""
+  miss
+}
 icon() { grep -aoE "car-library: icon Rumbo at [0-9.]+ [0-9.]+" "$OUT/carplay.log" | tail -1 | awk '{print $5, $6}'; }
-# Opens the app on the car from its icon. If it was in front there before, CarPlay opens it by itself.
+# Opens the app on the car from its icon, if it is not in front there: CarPlay starts it by itself, but behind the icons.
 open_in_car() {
   local where
-  for _ in $(seq 8); do wrote "CAR connected" && return; sleep 1; done
+  for _ in $(seq 8); do wrote "CAR connected" && break; sleep 1; done
+  sleep 1; wrote "MAP car awake" && return
   for _ in 1 2 3 4; do
     where=$(icon)
     if [ -n "$where" ]; then
-      tap $where 6
-      until_wrote "CAR connected" 12 && return
+      tap $where 1
+      until_wrote "MAP car awake" 15 && return
     fi
     tap 0.95 0.5 4 # another page of icons
   done
@@ -71,12 +83,8 @@ for _ in $(seq 20); do [ -n "$(icon)" ] && break; sleep 3; done
 say "its icon is at $(icon)"
 shot external icons
 
-open_app map; until_wrote "MAP phone drawn" 60
-open_in_car
-until_wrote "MAP car drawn" 60 || miss; sleep 6; shot external map-night
-appearance light; sleep 10; shot external map-day; appearance dark
-
-# The rest of the app, each time from a fresh start: the stage, what it writes when it is there, and how long to wait.
+# Each time from a fresh start: the stage, what the app writes when it is there, how long to wait then, and what to open
+# it with. The car has its own look, apart from the one of the iPhone, so the day is asked for in Ajustes.
 moment() {
   local stage="$1" ready="$2" wait="$3"; shift 3
   open_app "$stage" "$@"
@@ -84,17 +92,31 @@ moment() {
   until_wrote "$ready" 90 || miss
   sleep "$wait"
 }
-moment places "CAR connected" 10; shot external places
-moment fuel "CAR connected" 14; shot external near
-moment search "CAR connected" 10; shot external search
+moment map "MAP car drawn" 6; shot external map-night
+moment map "MAP car drawn" 6 -look day; shot external map-day
+moment places "MAP car drawn" 10; shot external places
+moment fuel "MAP car drawn" 14; shot external near
+moment search "MAP car drawn" 10; shot external search
 moment choose "DEMO choosing" 8; shot external choose
 for ahead in 0 700 2600; do
   moment drive "DEMO driving" 8 -RumboAhead $ahead; shot external drive-$ahead
   sleep 9; shot external drive-$ahead-later
 done
-appearance light; sleep 10; shot external drive-day; appearance dark
-moment arrive ARRIVED 3; shot external arrived
+moment drive "DEMO driving" 8 -RumboAhead 2600 -look day; shot external drive-day
+moment arrive ARRIVED 2; shot external arrived
 sleep 14; shot external after # nobody touched it: it is back at the map
+
+# A whole trip with nothing but touches: home from the list, the way there, another app in front for a while, the arrival.
+[ "$XCODE" -lt 27 ] && icons="0.066 0.89" || icons="0.037 0.945" # the button at the bottom of the side
+moment places "MAP car drawn" 10
+tap_on "row 1" 1; until_wrote ROUTES 60 || miss; sleep 5; shot external trip-routes
+tap_on Ir 1; until_wrote "TRIP starts" 20 || miss; sleep 8; shot external trip-starts
+sleep 15; shot external trip-goes
+tap $icons 8; shot external trip-behind
+until_wrote "MAP car asleep" 5 || miss
+tap $(icon) 8; shot external trip-back
+until_wrote ARRIVED 400 || miss; sleep 1; shot external trip-arrived
+tap_on Listo 4; shot external trip-after
 # What draws Apple's cards is a program apart: when it falls the car goes back to its icons.
 fell=$(grep -ac "CarPlayTemplateUIHost.*Terminating app" "$OUT/carplay.log")
 [ "$fell" = 0 ] || { say "CarPlay itself fell $fell times: look for \"Terminating app\" in carplay.log"; miss; }

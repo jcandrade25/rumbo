@@ -19,9 +19,9 @@ enum MarkerArt {
         return image
     }
 
-    private static func draw(_ width: CGFloat, _ height: CGFloat, _ work: (CGContext) -> Void) -> UIImage {
+    private static func draw(_ width: CGFloat, _ height: CGFloat, scale: CGFloat = 3, _ work: (CGContext) -> Void) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
-        format.scale = 3
+        format.scale = scale
         format.opaque = false
         return UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { work($0.cgContext) }
     }
@@ -63,9 +63,9 @@ enum MarkerArt {
         }
     }
 
-    /// The pin without its tip, for lists.
-    static func badge(_ name: String) -> UIImage {
-        draw(44, 44) { _ in
+    /// The pin without its tip, for the lists and the alerts of a car.
+    static func badge(_ name: String, scale: CGFloat) -> UIImage {
+        draw(44, 44, scale: scale) { _ in
             let square = UIBezierPath(roundedRect: CGRect(x: 2, y: 2, width: 40, height: 40), cornerRadius: 10)
             Theme.colour(of: name).setFill()
             square.fill()
@@ -102,6 +102,13 @@ enum MarkerArt {
                 arc.stroke()
             }
         }
+    }
+
+    /// Only the icon, for the buttons of a car.
+    static func plain(_ name: String, side: CGFloat, scale: CGFloat) -> UIImage {
+        draw(side, side, scale: scale) { _ in
+            stamp(Theme.icon(name), at: CGPoint(x: side / 2, y: side / 2), side: side, colour: .white)
+        }.withRenderingMode(.alwaysTemplate)
     }
 
     /// The car: a white arrow in a black circle.

@@ -39,10 +39,11 @@ extension Step {
     /// For the turn after the next one: its road, or what to do.
     public var brief: String { road.isEmpty ? action.startingLow : road }
 
-    /// From the longest to the shortest: the car shows the longest one that fits.
-    public var variants: [String] {
-        if onto.isEmpty { return [action] }
-        return ["\(action) \(onto)", action] + (road.isEmpty ? [] : [road])
+    /// What a card with room for so many letters may say: the car shows the longest one that fits.
+    public func variants(longest: Int = .max) -> [String] {
+        let all = onto.isEmpty ? [action] : ["\(action) \(onto)", onto.startingHigh, action] + (road.isEmpty ? [] : [road])
+        let short = all.filter { $0.count <= longest }
+        return short.isEmpty ? [all.min { $0.count < $1.count } ?? action] : short
     }
 }
 

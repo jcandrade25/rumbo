@@ -90,11 +90,11 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
 
     // MARK: Buttons
 
-    private func icon(_ name: String, _ side: CGFloat) -> UIImage {
-        UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
-            MarkerArt.stamp(Theme.icon(name), at: CGPoint(x: side / 2, y: side / 2), side: side, colour: .white)
-        }.withRenderingMode(.alwaysTemplate)
-    }
+    /// Pixels to a point on this screen. CarPlay counts the pixels of a picture: with more of them the turn would be too
+    /// wide, and would push its words off the card.
+    private var scale: CGFloat { max(controller?.carTraitCollection.displayScale ?? 2, 1) }
+
+    private func badge(_ name: String) -> UIImage { MarkerArt.badge(name, scale: scale) }
 
     private func setButtons() {
         guard let base, let map else { return }
@@ -108,7 +108,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         }
         func button(_ name: String, _ action: @escaping (CarScene) -> Void) -> CPMapButton {
             let button = CPMapButton { [weak self] _ in if let self { action(self) } }
-            button.image = icon(name, 24)
+            button.image = MarkerArt.plain(name, side: 24, scale: scale)
             return button
         }
         if panning {
@@ -186,7 +186,9 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
             shown.turn = now
             shown.paused = false
             let next = route.steps.indices.contains(index + 1) && route.steps[index + 1].at - route.steps[index].at < 500 ? [route.steps[index + 1]] : []
-            session.upcomingManeuvers = ([route.steps[index]] + next).map { turn($0, on: route) }
+            // On a low screen a tall card takes the place of the arrival: two lines of words, or one with the turn after it.
+            let low = (map?.bounds.height ?? 0) < 300, letters = low ? (next.isEmpty ? 44 : 22) : Int.max
+            session.upcomingManeuvers = ([route.steps[index]] + next).map { turn($0, on: route, side: low ? 34 : 50, letters: letters) }
         }
         guard let progress = trip.progress else { return }
         if let turn = session.upcomingManeuvers.first {
@@ -228,7 +230,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         case .arrived(let place): (title, detail, picture, button, seconds) = ("¡Llegaste!", place.name, "arrive", "Listo", 10)
         }
         // With zero it stays until what it tells is over.
-        return CPNavigationAlert(titleVariants: [title], subtitleVariants: detail.isEmpty ? [] : [detail], image: MarkerArt.badge(picture),
+        return CPNavigationAlert(titleVariants: [title], subtitleVariants: detail.isEmpty ? [] : [detail], image: badge(picture),
                                  primaryAction: CPAlertAction(title: button, style: .default) { [weak self] _ in self?.heard(message) }, secondaryAction: nil, duration: seconds)
     }
 
@@ -240,12 +242,12 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         }
     }
 
-    private func turn(_ step: Step, on route: Route) -> CPManeuver {
-        let turn = CPManeuver(), picture = TurnArt.tile(step, on: route, side: 50)
-        turn.instructionVariants = step.variants
-        turn.dashboardInstructionVariants = step.variants
-        turn.notificationInstructionVariants = step.variants
-        turn.symbolImage = picture
+    private func turn(_ step: Step, on route: Route, side: CGFloat, letters: Int) -> CPManeuver {
+        let turn = CPManeuver(), picture = TurnArt.tile(step, on: route, side: 50, scale: scale)
+        turn.instructionVariants = step.variants(longest: letters)
+        turn.dashboardInstructionVariants = step.variants()
+        turn.notificationInstructionVariants = step.variants()
+        turn.symbolImage = TurnArt.tile(step, on: route, side: side, scale: scale)
         turn.dashboardSymbolImage = picture
         turn.notificationSymbolImage = picture
         turn.cardBackgroundColor = Theme.navy
@@ -269,7 +271,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
     private func item(_ place: Place) -> CPListItem {
         let away = store.fix.map { Words.distance(Geometry.distance($0.coordinate, place.coordinate)) }
         let detail = [away ?? "", place.detail].filter { !$0.isEmpty }.joined(separator: " · ")
-        let item = CPListItem(text: place.name, detailText: detail, image: MarkerArt.badge(place.picture))
+        let item = CPListItem(text: place.name, detailText: detail, image: badge(place.picture))
         item.userInfo = place
         item.handler = { [weak self] _, done in
             self?.go(to: place)
@@ -282,7 +284,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         let book = PlaceStore.shared.book
         let saved = ([book.home, book.work].compactMap { $0 } + book.marks.prefix(6)).map(Place.init)
         let near = Kind.allCases.map { kind in
-            let item = CPListItem(text: kind.title, detailText: nil, image: MarkerArt.badge(kind.rawValue))
+            let item = CPListItem(text: kind.title, detailText: nil, image: badge(kind.rawValue))
             item.accessoryType = .disclosureIndicator
             item.handler = { [weak self] _, done in
                 self?.showNearby(kind)

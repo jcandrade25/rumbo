@@ -74,7 +74,18 @@ struct DirectionsTests {
         let step = Directions.step("Turn right onto Main Street", angle: 90)
         #expect(step.turn == .right)
         #expect(step.action == "Turn right onto Main Street")
-        #expect(step.variants == ["Turn right onto Main Street"])
+        #expect(step.variants() == ["Turn right onto Main Street"])
+    }
+
+    /// The screen of some cars has room for one or two lines. Next to the arrow, the road says more than the turn.
+    @Test func theWordsFitInTheCard() {
+        let step = Directions.step("Da vuelta a la izquierda por Avenida San Martín")
+        let all = ["Gira a la izquierda por la Avenida San Martín", "Por la Avenida San Martín", "Gira a la izquierda", "Avenida San Martín"]
+        #expect(step.variants() == all)
+        #expect(step.variants(longest: 38) == Array(all[1...]))
+        #expect(step.variants(longest: 19) == Array(all[2...]))
+        #expect(step.variants(longest: 5) == ["Avenida San Martín"]) // the shortest, when none fits
+        #expect(Directions.step("Da vuelta a la izquierda").variants(longest: 5) == ["Gira a la izquierda"])
     }
 }
 

@@ -6,11 +6,20 @@ import RumboKit
 enum PlaceSearch {
     /// Looks for a name or an address, starting around a position.
     static func find(_ text: String, near here: Coordinate?) async throws -> [Place] {
-        let request = MKLocalSearch.Request()
-        request.naturalLanguageQuery = text
-        request.resultTypes = [.address, .pointOfInterest]
-        if let here { request.region = MKCoordinateRegion(center: here.location, latitudinalMeters: 30_000, longitudinalMeters: 30_000) }
-        return try await read(MKLocalSearch(request: request), near: nil)
+        func look(onlyHere: Bool) async throws -> [Place] {
+            let request = MKLocalSearch.Request()
+            request.naturalLanguageQuery = text
+            request.resultTypes = [.address, .pointOfInterest]
+            if let here { request.region = MKCoordinateRegion(center: here.location, latitudinalMeters: 30_000, longitudinalMeters: 30_000) }
+            if onlyHere { request.regionPriority = .required }
+            return try await read(MKLocalSearch(request: request), near: nil)
+        }
+        let found = try await look(onlyHere: false)
+        // Where nobody drives to from here: "hospital" is also a village in Ireland.
+        guard let here, found.allSatisfy({ Geometry.distance(here, $0.coordinate) > 1_000_000 }) else { return found }
+        let around = (try? await look(onlyHere: true)) ?? []
+        Diagnostics.log("SEARCH only found \(found.count) far away, and \(around.count) around here")
+        return around + found
     }
 
     /// The nearest places of one kind.

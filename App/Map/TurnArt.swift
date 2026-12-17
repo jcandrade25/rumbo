@@ -5,8 +5,8 @@ import UIKit
 @MainActor
 enum TurnArt {
     /// Black on the turquoise square, for the cards of the car.
-    static func tile(_ step: Step, on route: Route?, side: CGFloat) -> UIImage {
-        picture(side) {
+    static func tile(_ step: Step, on route: Route?, side: CGFloat, scale: CGFloat) -> UIImage {
+        picture(side, scale: scale) {
             Theme.turquoise.setFill()
             UIBezierPath(roundedRect: CGRect(x: 0, y: 0, width: side, height: side), cornerRadius: side * 0.17).fill()
             let space = side * 0.7, image = arrow(step, on: route, side: space)
@@ -38,9 +38,9 @@ enum TurnArt {
         }.withRenderingMode(.alwaysTemplate)
     }
 
-    private static func picture(_ side: CGFloat, _ work: () -> Void) -> UIImage {
+    private static func picture(_ side: CGFloat, scale: CGFloat = 3, _ work: () -> Void) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
-        format.scale = 3
+        format.scale = scale
         format.opaque = false
         return UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { _ in work() }
     }
