@@ -3,14 +3,22 @@ import AVFoundation
 import UIKit
 
 /// Speaks the directions over the music. It holds the sound only while it speaks, so the music comes back by itself.
-@MainActor
-final class VoicePlayer: NSObject {
+///
+/// All of it happens on a thread of its own: iOS can take seconds to hand over the sound or to find its voice, and has been
+/// seen not to come back at all. On the main thread that stops the map, and iOS closes an app that keeps the car waiting.
+final class VoicePlayer: NSObject, @unchecked Sendable {
     static let shared = VoicePlayer()
 
+    /// What is below is only used from here.
+    private let queue = DispatchQueue(label: "voice", qos: .userInitiated)
     private let session = AVAudioSession.sharedInstance()
-    private let mouth = AVSpeechSynthesizer()
     private var chime: AVAudioPlayer?
     private var pending: [String] = []
+    private lazy var mouth: AVSpeechSynthesizer = {
+        let mouth = AVSpeechSynthesizer()
+        mouth.delegate = self
+        return mouth
+    }()
     private lazy var voice: AVSpeechSynthesisVoice? = {
         let wanted = ["es-CO", "es-MX", "es-US", "es-419", "es-AR", "es-CL", "es-ES"]
         func rank(_ v: AVSpeechSynthesisVoice) -> Int { v.quality.rawValue * 10 - (wanted.firstIndex(of: v.language) ?? 9) }
@@ -19,18 +27,47 @@ final class VoicePlayer: NSObject {
 
     override init() {
         super.init()
-        mouth.delegate = self
         // As voice prompts, iOS also says when not to speak: see `promptStyle`.
-        try? session.setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
+        queue.async { [session] in
+            try? session.setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
+        }
     }
 
     /// `sound` goes first. `urgent` cuts off whatever is being said.
     func say(_ text: String, after sound: String? = nil, urgent: Bool = false) {
         guard !Preferences.muted else { return }
         Diagnostics.log("VOICE \(urgent ? "now" : "next") (\(text.count) letters)")
+        inTime { $0.speak(text, after: sound, urgent: urgent) }
+    }
+
+    /// Only a sound.
+    func play(_ sound: String) {
+        guard !Preferences.muted else { return }
+        inTime { $0.sound(sound) }
+    }
+
+    func stop() {
+        queue.async { [self] in
+            hush()
+            release()
+        }
+    }
+
+    /// When the sound has kept iOS busy, what was to be said in the meantime is no longer true.
+    private func inTime(_ action: @escaping @Sendable (VoicePlayer) -> Void) {
+        let asked = Date()
+        queue.async { [self] in
+            let late = -asked.timeIntervalSinceNow
+            if late < 4 { action(self) } else { Diagnostics.log("VOICE \(Int(late)) s late, not said") }
+        }
+    }
+
+    // MARK: On the thread of the voice
+
+    private func speak(_ text: String, after sound: String?, urgent: Bool) {
         // During a call or while Siri speaks, only the sound; while Siri listens, nothing.
         guard session.promptStyle == .normal else {
-            if let sound { play(sound) }
+            if let sound { self.sound(sound) }
             return
         }
         if urgent { hush() }
@@ -40,15 +77,9 @@ final class VoicePlayer: NSObject {
         if chime?.isPlaying != true { speakPending() }
     }
 
-    /// Only a sound.
-    func play(_ sound: String) {
-        guard !Preferences.muted, session.promptStyle != .none, take() else { return }
-        if !ring(sound) { release() }
-    }
-
-    func stop() {
-        hush()
-        release()
+    private func sound(_ name: String) {
+        guard session.promptStyle != .none, take() else { return }
+        if !ring(name) { release() }
     }
 
     private func hush() {
@@ -91,22 +122,16 @@ final class VoicePlayer: NSObject {
     }
 
     private func settle() {
-        if pending.isEmpty { release() } else { speakPending() }
+        queue.async { [self] in
+            if pending.isEmpty { release() } else { speakPending() }
+        }
     }
 }
 
 extension VoicePlayer: AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {
-    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor in self.settle() }
-    }
-
-    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        Task { @MainActor in self.settle() }
-    }
-
-    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        Task { @MainActor in self.settle() }
-    }
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) { settle() }
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) { settle() }
+    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) { settle() }
 }
 
 /// The small sounds of the menus. They respect the silent switch.
