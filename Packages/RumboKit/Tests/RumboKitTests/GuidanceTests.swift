@@ -113,7 +113,8 @@ struct GlideTests {
         glide.frame(at: 10)
         var last = 100.0
         for tick in 1...30 {
-            let pose = try #require(glide.frame(at: 10 + Double(tick) / 30))
+            let frame = glide.frame(at: 10 + Double(tick) / 30)
+            let pose = try #require(frame)
             let along = Geometry.distance(Sample.start, pose.coordinate)
             #expect(along >= last - 0.01)
             last = along
@@ -137,7 +138,8 @@ struct GlideTests {
         glide.frame(at: 0)
         glide.update(Fix(Sample.start, speed: 10, course: 10, time: 1))
         for tick in 1...10 {
-            let bearing = try #require(glide.frame(at: 1 + Double(tick) / 30)).bearing
+            let frame = glide.frame(at: 1 + Double(tick) / 30)
+            let bearing = try #require(frame).bearing
             #expect(bearing >= 349.9 || bearing <= 10.1)
         }
     }
