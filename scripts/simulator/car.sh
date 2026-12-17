@@ -98,6 +98,9 @@ moment() {
 [ "$XCODE" -lt 27 ] && icons="0.066 0.89" pan="0.945 0.358" back="0.178 0.092" || icons="0.037 0.945" pan="0.969 0.677" back="0.098 0.046"
 moment map "MAP car drawn" 6; shot external map-night
 tap $pan 4; shot external pan; tap_on Listo 3; shot external pan-over
+# With a finger: the map goes as far as it does, and two quick touches bring it nearer.
+moment map "MAP car drawn" 6; echo "0.6 0.6 0.35 0.35 0.5" >&3; sleep 5; shot external finger-drags
+moment map "MAP car drawn" 6; printf '0.5 0.5\n0.5 0.5\n' >&3; sleep 5; shot external finger-twice
 moment map "MAP car drawn" 6 -look day; shot external map-day
 moment places "MAP car drawn" 10; shot external places
 moment fuel "MAP car drawn" 14; shot external near

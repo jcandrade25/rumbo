@@ -73,7 +73,9 @@ static BOOL makeTouchScreen(void) {
     return made;
 }
 
-static void finger(double x, double y, BOOL down) {
+typedef enum { lands, moves, lifts } Step;
+
+static void finger(double x, double y, Step step) {
     typedef CFTypeRef (*Parent)(CFAllocatorRef, uint64_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, double, double, double, double, double, bool, bool, uint32_t);
     typedef CFTypeRef (*Child)(CFAllocatorRef, uint64_t, uint32_t, uint32_t, uint32_t, double, double, double, double, double, bool, bool, uint32_t);
     Parent parent = (Parent)dlsym(RTLD_DEFAULT, "IOHIDEventCreateDigitizerEvent");
@@ -82,7 +84,8 @@ static void finger(double x, double y, BOOL down) {
     void *(*wrap)(CFTypeRef) = dlsym(kit, "IndigoHIDMessageForTrackpadEventFromHIDEventRef");
     if (!parent || !child || !append || !wrap) { NSLog(@"this Xcode has no touches: %d %d %d %d", !!parent, !!child, !!append, !!wrap); return; }
     uint64_t now = mach_absolute_time();
-    uint32_t mask = down ? 7 : 6; // range, touch and position; only touch and position to lift it
+    BOOL down = step != lifts;
+    uint32_t mask = step == lands ? 7 : step == moves ? 4 : 6; // range, touch and position; a move is only position
     CFTypeRef hand = parent(NULL, now, 2, 0, 1, mask, 0, x, y, 0, 0, 0, down, down, 0);
     CFTypeRef tip = child(NULL, now, 1, 1, mask, x, y, 0, 0, 0, down, down, 0);
     append(hand, tip, 0);
@@ -114,12 +117,17 @@ int main(int argc, const char **argv) {
         if (!started) return 1;
         char line[200];
         while (fgets(line, sizeof line, stdin)) {
-            double x, y;
-            if (!touches || sscanf(line, "%lf %lf", &x, &y) != 2) continue;
-            finger(x, y, YES);
-            usleep(60000);
-            finger(x, y, NO);
-            NSLog(@"touched %.3f %.3f", x, y);
+            double x, y, toX, toY, seconds;
+            int read = touches ? sscanf(line, "%lf %lf %lf %lf %lf", &x, &y, &toX, &toY, &seconds) : 0;
+            if (read != 2 && read != 5) continue;
+            finger(x, y, lands);
+            if (read == 2) usleep(60000);
+            else for (int at = 1, of = MAX(seconds * 60, 1); at <= of; at++) {
+                usleep(16000);
+                finger(x + (toX - x) * at / of, y + (toY - y) * at / of, moves);
+            }
+            finger(read == 5 ? toX : x, read == 5 ? toY : y, lifts);
+            NSLog(@"touched %s", line);
         }
         sleep(3400);
     }

@@ -19,7 +19,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         var offer: UUID?, trip: UUID?, turn = "", paused: String?, message: Message?, buttons = "", leaving = false
     }
     private var shown = Shown()
-    private var panning = false, dragged = CGPoint.zero
+    private var panning = false, pinching = false
     private var telling: Task<Void, Never>?, looking: Task<Void, Never>?
     /// What the search found, and why when it found nothing.
     private var found: [Place] = [], nothing = ""
@@ -70,7 +70,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         base = nil
         controller = nil
         shown = Shown()
-        panning = false
+        (panning, pinching) = (false, false)
         store.carConnected = false
         store.finish() // if it arrived, it was said here
     }
@@ -439,12 +439,18 @@ extension CarScene: CPMapTemplateDelegate {
         map.pan(by: move, animated: true)
     }
 
-    // With a finger.
-    func mapTemplateDidBeginPanGesture(_ mapTemplate: CPMapTemplate) { dragged = .zero }
-
+    // With a finger. CarPlay tells how far it went since the last time, whatever the word translation says.
     func mapTemplate(_ mapTemplate: CPMapTemplate, didUpdatePanGestureWithTranslation translation: CGPoint, velocity: CGPoint) {
-        map?.pan(by: CGVector(dx: dragged.x - translation.x, dy: dragged.y - translation.y), animated: false)
-        dragged = translation
+        map?.pan(by: CGVector(dx: -translation.x, dy: -translation.y), animated: false)
+    }
+
+    // Two quick touches come as a zoom that did not begin, and without the place where they were.
+    func mapTemplateDidBeginZoomGesture(_ mapTemplate: CPMapTemplate) { pinching = true }
+
+    func mapTemplate(_ mapTemplate: CPMapTemplate, didEndZoomGestureWithVelocity velocity: CGFloat) { pinching = false }
+
+    func mapTemplate(_ mapTemplate: CPMapTemplate, didUpdateZoomGestureWithCenter center: CGPoint, scale: CGFloat, velocity: CGFloat) {
+        if !pinching { map?.zoom(by: 0.8) }
     }
 }
 
