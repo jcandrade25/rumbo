@@ -86,7 +86,7 @@ public struct Guidance: Sendable {
     static let passed = 5.0
     static let arrival = 30.0
 
-    public init(route: Route) { self.route = route }
+    public init(route: Route, heading: Double? = nil) { self.route = route }
 
     public mutating func update(with fix: Fix) -> TripProgress {
         guard RoutePolicy.trusts(accuracy: fix.accuracy) else { return progress(.unclear, away: 0) }

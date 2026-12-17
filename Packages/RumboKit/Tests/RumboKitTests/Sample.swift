@@ -27,10 +27,10 @@ enum Sample {
         return Fix(place, accuracy: accuracy, speed: speed, course: speed > 0.5 ? here.bearing : nil, time: time)
     }
 
-    /// An avenue in two halves 14 m apart: 800 m to the north, a U-turn, and back along the other half.
-    static func avenue(back: Double) -> Route? {
-        let turn = Geometry.offset(start, bearing: 0, by: 800), other = Geometry.offset(turn, bearing: 270, by: 14)
-        return Route(name: "Avenida", distance: 814 + back, time: 100, legs: [
+    /// An avenue in two halves 14 m apart: some metres to the north, a U-turn, and back along the other half.
+    static func avenue(ahead: Double = 800, back: Double) -> Route? {
+        let turn = Geometry.offset(start, bearing: 0, by: ahead), other = Geometry.offset(turn, bearing: 270, by: 14)
+        return Route(name: "Avenida", distance: ahead + 14 + back, time: 100, legs: [
             Leg("Da vuelta en U", line: points(from: start, to: turn)),
             Leg("Tu destino está a la derecha", line: [turn] + points(from: other, to: Geometry.offset(other, bearing: 180, by: back))),
         ])

@@ -124,6 +124,9 @@ public struct Route: Identifiable, Equatable, Sendable {
         return route
     }
 
+    /// Whether the next thing to do is still to turn around: see `facing`.
+    public func turnsAround(at step: Int?) -> Bool { step == 0 && steps.first.map { $0.turn == .uTurn && $0.at == 0 } == true }
+
     /// The road the car is on: the one the last turn led onto.
     public func road(at progress: Double) -> String {
         steps.last { $0.at <= progress + 1 && !$0.road.isEmpty && !$0.turn.isArrival }?.road ?? ""

@@ -225,6 +225,51 @@ struct GuidanceTests {
             #expect("\(lost) lost, \(skipped) skipped, \(early) early, \(never) never" == "0 lost, 0 skipped, 0 early, 0 never", "\(name), out of 200")
         }
     }
+
+    /// The trip begins at a red light, or there comes the new route, with a U-turn ahead. The GPS does not tell where the
+    /// car looks, but the app saw it come.
+    @Test func aRouteThatBeginsAtARedLight() throws {
+        let route = try #require(Sample.avenue(ahead: 200, back: 700))
+        var skipped = 0
+        for seed in 1...200 {
+            var guidance = Guidance(route: route, heading: 2), worst = 0.0
+            for (metres, fix) in Sample.drive(route, lane: -3.3, light: 0, seed: UInt64(seed)) {
+                worst = max(worst, abs(guidance.update(with: fix).driven - metres))
+            }
+            if worst > 60 { skipped += 1 }
+        }
+        #expect(skipped == 0, "out of 200")
+    }
+
+    /// A queue at the pace of somebody walking goes around a corner: soon after it, the turn is over.
+    @Test func aQueueAroundACorner() throws {
+        let route = try #require(Sample.town())
+        var late = 0
+        for seed in 1...200 {
+            var guidance = Guidance(route: route), over: Double?
+            for (metres, fix) in Sample.drive(route, speed: 1.5, seed: UInt64(seed)) {
+                let now = guidance.update(with: fix)
+                if over == nil, now.step == 1 { over = metres }
+            }
+            if over.map({ $0 < 480 || $0 > 520 }) != false { late += 1 }
+        }
+        #expect(late == 0, "out of 200")
+    }
+
+    /// Told to turn around, the car first goes on the wrong way: it has no other route to look for, only that to do.
+    @Test func goingTheWrongWayUntilItCanTurnAround() throws {
+        let route = try #require(Sample.town()).facing(270)
+        var guidance = Guidance(route: route, heading: 270), lost = 0
+        for second in 0...20 {
+            let here = Geometry.offset(Sample.start, bearing: 270, by: Double(second) * 10)
+            let now = guidance.update(with: Fix(here, speed: 10, course: 270, time: Double(second)))
+            if now.status == .lost { lost += 1 }
+            #expect(route.turnsAround(at: now.step))
+        }
+        #expect(lost > 1)
+        #expect(!route.turnsAround(at: guidance.update(with: Sample.fix(route, 30, time: 60)).step))
+        #expect(!(try #require(Sample.town()).turnsAround(at: 0)))
+    }
 }
 
 struct GlideTests {
@@ -313,8 +358,8 @@ struct PatienceTests {
         #expect(!parking.isOver(at: 399, left: 100, inCar: false, watched: false))
         #expect(parking.isOver(at: 401, left: 100, inCar: false, watched: false))
         #expect(!parking.isOver(at: 401, left: 100, inCar: false, watched: true))
-        #expect(!parking.isOver(at: 1299, left: 300, inCar: false, watched: false)) // there are turns still to come
-        #expect(parking.isOver(at: 1301, left: 300, inCar: false, watched: false))
+        #expect(!parking.isOver(at: 1899, left: 300, inCar: false, watched: false)) // a road open one way at a time
+        #expect(parking.isOver(at: 1901, left: 300, inCar: false, watched: false))
         #expect(!parking.isOver(at: 9999, left: 100, inCar: true, watched: false))
     }
 
