@@ -216,7 +216,7 @@ struct GuidanceTests {
                 if worst > 60 { skipped += 1 }
                 if let arrived { if arrived < route.length - 60 { early += 1 } } else { never += 1 }
             }
-            #expect([lost, skipped, early, never] == [0, 0, 0, 0], "\(name), out of 200: lost, skipped, early and never")
+            #expect("\(lost) lost, \(skipped) skipped, \(early) early, \(never) never" == "0 lost, 0 skipped, 0 early, 0 never", "\(name), out of 200")
         }
     }
 }
