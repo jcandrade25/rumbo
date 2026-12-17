@@ -93,6 +93,33 @@ struct DirectionsTests {
         #expect(Directions.step("Da vuelta a la derecha por Calle 4").variants() == ["Gira a la derecha por la Calle 4", "Por la Calle 4", "Gira a la derecha", "Calle 4"])
     }
 
+    @Test func wordsInLines() {
+        func lines(_ words: String, _ width: Double) -> [String] { Words.lines(words, width: width) { Double($0.count) } }
+        #expect(lines("Gira a la izquierda por la Avenida San Martín", 20) == ["Gira a la izquierda", "por la Avenida San", "Martín"])
+        #expect(lines("Por la Calle 4", 14) == ["Por la Calle 4"])
+        #expect(lines("Circunvalación Oriental", 8) == ["Circunvalación", "Oriental"])
+        #expect(lines("", 20) == [])
+    }
+
+    /// An exit is found by its number, so that goes before the name of the road when there is no room for both.
+    @Test func anExitKeepsItsNumber() {
+        let around = Directions.step("En la glorieta, toma la tercera salida por Avenida Pedro de Heredia")
+        let all = ["En la glorieta, toma la tercera salida por la Avenida Pedro de Heredia", "En la glorieta, toma la tercera salida por la Av. Pedro de Heredia",
+                   "Glorieta, 3.ª salida por la Avenida Pedro de Heredia", "Glorieta, 3.ª salida por la Av. Pedro de Heredia",
+                   "En la glorieta, toma la tercera salida", "Glorieta, 3.ª salida",
+                   "Por la Avenida Pedro de Heredia", "Por la Av. Pedro de Heredia", "Avenida Pedro de Heredia", "Av. Pedro de Heredia"]
+        #expect(around.variants() == all)
+        #expect(around.variants { $0.count <= 50 }.first == "Glorieta, 3.ª salida por la Av. Pedro de Heredia")
+        #expect(around.variants { $0.count <= 40 }.first == "En la glorieta, toma la tercera salida")
+        #expect(around.variants { $0.count <= 30 } == ["Glorieta, 3.ª salida"])
+        let off = Directions.step("Toma la salida 14B hacia Palmira")
+        #expect(off.variants { $0.count <= 26 }.first == "Salida 14B hacia Palmira")
+        #expect(off.variants { $0.count <= 20 }.first == "Toma la salida 14B")
+        #expect(off.variants { $0.count <= 12 } == ["Salida 14B"])
+        // Without a number the road says more.
+        #expect(Directions.step("En la glorieta, da vuelta a la izquierda por Rue Brunel").variants { $0.count <= 20 }.first == "Por Rue Brunel")
+    }
+
     /// On the small line of the turn after, "Gira levemente a la derecha" came out as "Gira levemente a la…".
     @Test func aLongTurnHasAShortWay() {
         #expect(Directions.step("Da una vuelta amplia a la derecha").variants() == ["Gira levemente a la derecha", "Leve a la derecha"])

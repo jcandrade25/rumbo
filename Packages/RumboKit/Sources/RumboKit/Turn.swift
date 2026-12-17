@@ -39,11 +39,11 @@ extension Step {
     /// For the turn after the next one: its road, or what to do.
     public var brief: String { road.isEmpty ? action.startingLow : road }
 
-    /// A long action in fewer words, for the small line of the turn after the next one.
-    private var short: String? {
-        if !phrase.isEmpty { return nil }
-        if roundabout { return Int(exit).flatMap { turn == .uTurn ? nil : "Glorieta, \($0).ª salida" } ?? turn.short ?? turn.action }
-        return exit.isEmpty || !turn.action.contains("la salida") ? turn.short : "Salida \(exit)"
+    /// "Glorieta, 3.ª salida", "Salida 14B". Nil when there is no number to look for.
+    private var numbered: String? {
+        guard phrase.isEmpty, !exit.isEmpty else { return nil }
+        if roundabout { return Int(exit).flatMap { turn == .uTurn ? nil : "Glorieta, \($0).ª salida" } }
+        return turn.action.contains("la salida") ? "Salida \(exit)" : nil
     }
 
     /// What a card may say, the best first. With `fits`, the first one that fits in it and, in case there was less room, the
@@ -51,7 +51,14 @@ extension Step {
     public func variants(that fits: (String) -> Bool = { _ in true }) -> [String] {
         let roads = Words.forms(road)
         let ontos = onto.isEmpty ? [] : onto.hasSuffix(road) ? roads.map { String(onto.dropLast(road.count)) + $0 } : [onto]
-        let all = ontos.map { "\(action) \($0)" } + ontos.map(\.startingHigh) + [action] + (road.isEmpty ? [] : roads) + [short].compactMap { $0 }
+        let names = ontos.map(\.startingHigh), signs = road.isEmpty ? [] : roads
+        var all = ontos.map { "\(action) \($0)" }
+        if let numbered { // the driver counts the exits or looks for the sign, whatever the road is called
+            all += ontos.map { "\(numbered) \($0)" } + [action, numbered] + names + signs
+        } else {
+            let short = phrase.isEmpty ? turn.short ?? (roundabout ? turn.action : nil) : nil
+            all += names + [action] + signs + [short].compactMap { $0 }
+        }
         let best = all.first(where: fits) ?? all.min { $0.count < $1.count } ?? action
         return [best] + all.filter { $0.count < best.count }
     }
@@ -129,6 +136,13 @@ public enum Words {
     static func forms(_ road: String) -> [String] {
         let first = road.prefix { $0 != " " }
         return [road] + (shorter[String(first)].map { [$0 + road.dropFirst(first.count)] } ?? [])
+    }
+
+    /// Words in lines of at most that width. A word is never cut.
+    public static func lines(_ words: String, width: Double, measure: (String) -> Double) -> [String] {
+        words.split(separator: " ").reduce(into: []) { lines, word in
+            if let longer = lines.last.map({ "\($0) \(word)" }), measure(longer) <= width { lines[lines.count - 1] = longer } else { lines.append(String(word)) }
+        }
     }
 
     /// How a route is told from the others. The car shows the first one that fits.

@@ -14,7 +14,7 @@ struct Failure: Error {
     }
 
     static let offline = Failure("Sin conexión", "No puedo buscar ahora")
-    static let noRoute = Failure("No hay ruta", "En carro no se llega hasta allá")
+    static let noRoute = Failure("No hay ruta", "Apple no encontró cómo llegar")
 
     /// What went wrong, whoever says it.
     init(_ error: any Error) {

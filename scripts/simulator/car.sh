@@ -136,8 +136,10 @@ tap_on Lugares 3; shot external trip-places
 tap_on "row 1" 10; shot external trip-fuel
 tap_on "row 1" 10; shot external trip-other
 tap_on Cancelar 4; shot external trip-on
-until_wrote ARRIVED 400 || miss; sleep 1; shot external trip-arrived 1 6 # the message of the arrival leaves by itself after 10 s
-tap_on Listo 4; shot external trip-after
+until_wrote ARRIVED 400 || miss; sleep 1; shot external trip-arrived 1 6
+# The message of the arrival leaves by itself after 10 s, and on a slow Mac the picture alone may take that long.
+if [ -n "$(place words Listo)" ]; then tap_on Listo 4; else say "the message of the arrival left before the touch"; fi
+shot external trip-after
 
 # The turn changes under a list, and with another app in front: back at the map, the card has all the words of the new one.
 for over in list icons; do

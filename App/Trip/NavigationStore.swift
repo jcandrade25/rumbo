@@ -27,6 +27,12 @@ final class NavigationStore: ObservableObject {
 
         var route: Route { guidance.route }
 
+        /// What there is to do while no other route comes.
+        fileprivate var meanwhile: String {
+            if astray { return "Vuelve a la ruta" }
+            return route.turnsAround(at: progress?.step, heading: guidance.heading) ? route.steps[0].action : "Sigo con la ruta de antes"
+        }
+
         fileprivate mutating func follow(_ route: Route) {
             guidance = Guidance(route: route.facing(guidance.heading), heading: guidance.heading)
             planner = VoicePlanner()
@@ -154,8 +160,8 @@ final class NavigationStore: ObservableObject {
     func start() {
         guard let offer else { return }
         let rehearsed = Preferences.rehearses || trip?.rehearsed == true, now = Date.timeIntervalSinceReferenceDate
-        // Some minutes later it may have been parked the other way round.
-        let course = heading.flatMap { now - $0.time < 180 ? $0.course : nil }
+        // Some minutes later it may have been parked the other way round. A rehearsal begins along its route.
+        let course = heading.flatMap { !rehearsed && now - $0.time < 180 ? $0.course : nil }
         let chosen = offer.routes[offer.selected], route = chosen.facing(course)
         if Preferences.rehearses { Preferences.rehearses = false } // only for one trip
         cancel()
@@ -248,7 +254,7 @@ final class NavigationStore: ObservableObject {
 
     private func received(_ fix: Fix) {
         self.fix = fix
-        if fix.speed > 2, let course = fix.course { heading = (course, fix.time) } // faster than somebody on foot
+        if trip?.rehearsed != true, fix.speed > 2, let course = fix.course { heading = (course, fix.time) } // faster than somebody on foot
         guard var trip else { return }
         let progress = trip.guidance.update(with: fix)
         trip.progress = progress
@@ -271,7 +277,7 @@ final class NavigationStore: ObservableObject {
             return arrive(at: trip.place)
         case .lost:
             // Told to turn around, that is still what there is to do.
-            trip.astray = !trip.route.turnsAround(at: progress.step)
+            trip.astray = !trip.route.turnsAround(at: progress.step, heading: trip.guidance.heading)
             guard !trip.rerouting else { break }
             let ask = trip.pace.ask(at: fix.time)
             guard ask.now else { break }
@@ -305,10 +311,10 @@ final class NavigationStore: ObservableObject {
                 Diagnostics.log("REROUTED")
                 if let last = self.fix { received(last) }
             } catch {
-                guard !Task.isCancelled, trip != nil else { return }
-                trip?.rerouting = false
+                guard !Task.isCancelled, let trip else { return }
+                self.trip?.rerouting = false
                 guard tells else { return }
-                let title = Failure(error).title, detail = "Sigo con la ruta de antes"
+                let title = Failure(error).title, detail = trip.meanwhile
                 tell(title, detail)
                 VoicePlayer.shared.say("\(title). \(detail)") // nobody may be looking
             }

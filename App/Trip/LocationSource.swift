@@ -111,8 +111,9 @@ extension LocationSource: CLLocationManagerDelegate {
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let last = locations.last, last.horizontalAccuracy >= 0, abs(last.timestamp.timeIntervalSinceNow) < 15 else { return }
-        let fix = Fix(Coordinate(last.coordinate), accuracy: last.horizontalAccuracy, speed: last.speed,
-                      course: last.course >= 0 && last.speed > 0.8 ? last.course : nil, time: last.timestamp.timeIntervalSinceReferenceDate)
+        // In a queue the course may point anywhere, and the GPS says so.
+        let course = last.course >= 0 && last.courseAccuracy <= 30 && last.speed > 0.8 ? last.course : nil
+        let fix = Fix(Coordinate(last.coordinate), accuracy: last.horizontalAccuracy, speed: last.speed, course: course, time: last.timestamp.timeIntervalSinceReferenceDate)
         MainActor.assumeIsolated {
             guard rehearsal == nil else { return }
             tell(fix)

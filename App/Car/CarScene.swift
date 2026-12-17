@@ -191,20 +191,17 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         if now != shown.turn || shown.paused != nil {
             shown.turn = now
             shown.paused = nil
-            let next = route.steps.indices.contains(index + 1) && route.steps[index + 1].at - route.steps[index].at < 500 ? [route.steps[index + 1]] : []
-            let low = (map?.bounds.height ?? 0) < 300
-            session.upcomingManeuvers = ([route.steps[index]] + next).enumerated().map { place, step in
-                let turn = turn(step, on: route, side: low ? 34 : 50) { words in
-                    // On a low screen a tall card takes the place of the arrival: three lines of words, or two with the turn
-                    // after it, which has a small one for itself.
-                    if !low { return true }
-                    return place == 0 ? Self.fits(words, .systemFont(ofSize: 14, weight: .semibold), width: 134, lines: next.isEmpty ? 3 : 2)
-                        : Self.fits(words, .systemFont(ofSize: 12), width: 120, lines: 1)
-                }
-                // Without it CarPlay writes the words where the distance goes, and the distance then takes their place.
-                turn.initialTravelEstimates = estimates(to: step, in: trip)
-                return turn
-            }
+            let step = route.steps[index], low = (map?.bounds.height ?? 0) < 300
+            let after = route.steps.indices.contains(index + 1) && route.steps[index + 1].at - step.at < 500 ? route.steps[index + 1] : nil
+            func lines(_ words: String) -> [String] { Self.lines(words, .systemFont(ofSize: 14, weight: .semibold), width: 134) }
+            // On a low screen a tall card takes the place of the arrival: three lines of words, or two with the turn after
+            // it, which has a small one for itself.
+            let first = turn(step, in: trip, low: low) { lines($0).count <= (low && after != nil ? 2 : 3) }
+            // On the others the arrow goes beside the words, and CarPlay leaves it the width that they do not take: for
+            // some names, none. In lines of their own they leave it whole.
+            first.attributedInstructionVariants = first.instructionVariants.map { NSAttributedString(string: lines($0).joined(separator: "\n")) }
+            let second = after.map { turn($0, in: trip, low: low) { !low || Self.lines($0, .systemFont(ofSize: 12), width: 120).count == 1 } }
+            session.upcomingManeuvers = [first] + [second].compactMap { $0 }
         }
         guard let progress = trip.progress else { return }
         if let turn = session.upcomingManeuvers.first { session.updateEstimates(estimates(to: route.steps[index], in: trip), for: turn) }
@@ -263,20 +260,21 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         }
     }
 
-    private static func fits(_ words: String, _ font: UIFont, width: CGFloat, lines: CGFloat) -> Bool {
-        let room = CGSize(width: width, height: .greatestFiniteMagnitude)
-        return (words as NSString).boundingRect(with: room, options: .usesLineFragmentOrigin, attributes: [.font: font], context: nil).height < font.lineHeight * (lines + 0.5)
+    private static func lines(_ words: String, _ font: UIFont, width: Double) -> [String] {
+        Words.lines(words, width: width) { ($0 as NSString).size(withAttributes: [.font: font]).width }
     }
 
-    private func turn(_ step: Step, on route: Route, side: CGFloat, that fits: (String) -> Bool) -> CPManeuver {
-        let turn = CPManeuver(), picture = TurnArt.tile(step, on: route, side: 50, scale: scale)
+    private func turn(_ step: Step, in trip: NavigationStore.Trip, low: Bool, that fits: (String) -> Bool) -> CPManeuver {
+        let turn = CPManeuver(), picture = TurnArt.tile(step, on: trip.route, side: 50, scale: scale)
         turn.instructionVariants = step.variants(that: fits)
         turn.dashboardInstructionVariants = step.variants()
         turn.notificationInstructionVariants = step.variants()
-        turn.symbolImage = TurnArt.tile(step, on: route, side: side, scale: scale)
+        turn.symbolImage = low ? TurnArt.tile(step, on: trip.route, side: 34, scale: scale) : picture
         turn.dashboardSymbolImage = picture
         turn.notificationSymbolImage = picture
         turn.cardBackgroundColor = Theme.navy
+        // Without it CarPlay writes the words where the distance goes, and the distance then takes their place.
+        turn.initialTravelEstimates = estimates(to: step, in: trip)
         return turn
     }
 
@@ -365,10 +363,11 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
 
 extension CarScene: CPInterfaceControllerDelegate {
     /// CarPlay measures the card of the turn when it comes. Under a list it cannot, and then the card stays without words
-    /// until the next turn: back at the map, it gets the same one again.
+    /// until the next turn: back at the map, it gets the same one again, with the distance that there is now.
     func templateDidAppear(_ template: CPTemplate, animated: Bool) {
-        guard template === base, shown.paused == nil, let session, !session.upcomingManeuvers.isEmpty else { return }
-        session.upcomingManeuvers = session.upcomingManeuvers
+        guard template === base, let base else { return }
+        shown.turn = ""
+        guide(on: base)
     }
 }
 
@@ -456,8 +455,13 @@ extension CarScene: CPSearchTemplateDelegate {
     }
 
     func searchTemplateSearchButtonPressed(_ searchTemplate: CPSearchTemplate) {
-        let list = CPListTemplate(title: "Resultados", sections: [CPListSection(items: found.prefix(12).map(item))])
-        list.emptyViewTitleVariants = [nothing]
+        let list = CPListTemplate(title: "Resultados", sections: [])
+        list.emptyViewTitleVariants = ["Buscando"]
         open(list, "the results")
+        Task {
+            await looking?.value // the answer to the last letters may still be on its way
+            list.emptyViewTitleVariants = [nothing]
+            if !found.isEmpty { list.updateSections([CPListSection(items: found.prefix(12).map(item))]) }
+        }
     }
 }

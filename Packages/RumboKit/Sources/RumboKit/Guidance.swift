@@ -65,6 +65,12 @@ enum RoutePolicy {
     /// street it is still coming out of where it was.
     static func moves(_ speed: Double, joined: Bool) -> Bool { speed > (joined ? 2.5 : 4) }
 
+    /// Whether the course tells where the car looks. At the pace of somebody walking it may be in reverse, so there only a
+    /// course not far from the one before counts: in a queue the car turns little by little.
+    static func looks(_ course: Double, speed: Double, before: Double?) -> Bool {
+        speed > 2 || speed > 1 && before.map { abs(Geometry.angle(from: $0, to: course)) < 110 } ?? false
+    }
+
     /// The most route the car could have driven in that time.
     static func reach(speed: Double, seconds: Double) -> Double {
         max(400, speed * 1.6 * max(seconds, 0) + 250)
@@ -96,7 +102,7 @@ public struct Guidance: Sendable {
         guard RoutePolicy.trusts(accuracy: fix.accuracy) else { return progress(.unclear, away: 0) }
         let limit = RoutePolicy.limit(accuracy: fix.accuracy)
         let reach = RoutePolicy.reach(speed: fix.speed, seconds: lastTime.map { fix.time - $0 } ?? 0)
-        if fix.speed > 1, let course = fix.course { heading = course } // also in a queue
+        if let course = fix.course, RoutePolicy.looks(course, speed: fix.speed, before: heading) { heading = course }
         guard let match = find(fix, limit: limit, reach: reach) else { return progress(.onRoute, away: 0) }
         // More route than the car could have driven: it took a short cut.
         let jump = lastTime != nil && match.progress > driven + reach
@@ -126,7 +132,14 @@ public struct Guidance: Sendable {
     /// back beside itself or pass over itself; all of it only when nothing there fits.
     private func find(_ fix: Fix, limit: Double, reach: Double) -> Route.Match? {
         let near = route.segment(at: driven - 100)..<route.segment(at: driven + reach) + 1
-        if let heading, let ahead = route.match(fix.coordinate, in: near, heading: heading), ahead.distance <= limit { return ahead }
+        if let heading {
+            // All of it too: while it did not know the way the car looks, it may have taken one half of an avenue for the other.
+            for range in [near, nil] {
+                if let ahead = route.match(fix.coordinate, in: range, heading: heading), ahead.distance <= limit { return ahead }
+            }
+        } else if let still = route.match(fix.coordinate, in: near.lowerBound..<route.segment(at: driven + 25) + 1), still.distance <= limit {
+            return still // it has hardly moved
+        }
         guard let here = route.match(fix.coordinate, in: near) else { return nil }
         if here.distance > limit, let anywhere = route.match(fix.coordinate), anywhere.distance < here.distance { return anywhere }
         return here

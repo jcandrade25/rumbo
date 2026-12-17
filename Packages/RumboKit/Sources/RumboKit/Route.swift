@@ -114,18 +114,26 @@ public struct Route: Identifiable, Equatable, Sendable {
         return nil
     }
 
+    /// The route begins the other way.
+    private func opposes(_ course: Double) -> Bool {
+        guard let first = line.first, let ahead = point(at: 15)?.coordinate else { return false }
+        return abs(Geometry.angle(from: course, to: Geometry.bearing(first, ahead))) > 120
+    }
+
     /// The same route, told to a car that is heading somewhere: Apple may start it behind the car, and then the first
     /// thing to do is to turn around.
     public func facing(_ course: Double?) -> Route {
-        guard let course, let ahead = point(at: 15)?.coordinate, let first = line.first,
-              abs(Geometry.angle(from: course, to: Geometry.bearing(first, ahead))) > 120 else { return self }
+        guard let course, opposes(course) else { return self }
         var route = self
         route.steps.insert(Step(.uTurn, at: 0, phrase: "Da la vuelta cuando puedas"), at: 0)
         return route
     }
 
-    /// Whether the next thing to do is still to turn around: see `facing`.
-    public func turnsAround(at step: Int?) -> Bool { step == 0 && steps.first.map { $0.turn == .uTurn && $0.at == 0 } == true }
+    /// Whether the next thing to do is still to turn around: see `facing`. Once the car looks the other way it has done it,
+    /// also while the route is still ahead.
+    public func turnsAround(at step: Int?, heading: Double?) -> Bool {
+        step == 0 && steps.first.map { $0.turn == .uTurn && $0.at == 0 } == true && heading.map(opposes) != false
+    }
 
     /// The road the car is on: the one the last turn led onto.
     public func road(at progress: Double) -> String {
