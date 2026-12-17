@@ -331,8 +331,10 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
             let item = CPListItem(text: kind.title, detailText: nil, image: badge(kind.rawValue))
             item.accessoryType = .disclosureIndicator
             item.handler = { [weak self] _, done in
-                self?.showNearby(kind)
-                done()
+                Task { [weak self] in // the row shows that it is looking until it is done
+                    await self?.showNearby(kind)
+                    done()
+                }
             }
             return item
         }
@@ -345,27 +347,26 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         open(CPListTemplate(title: "Lugares", sections: sections), "the places")
     }
 
-    private func showNearby(_ kind: Kind) {
-        let list = CPListTemplate(title: kind.title, sections: [])
-        list.emptyViewTitleVariants = ["Buscando"]
-        open(list, "what is near")
-        Task {
-            var places: [Place] = []
-            do {
-                places = try await PlaceSearch.nearby(kind, try await store.position())
-                list.emptyViewTitleVariants = ["No hay nada cerca"]
-            } catch {
-                let failure = Failure(error)
-                list.emptyViewTitleVariants = [failure.title]
-                list.emptyViewSubtitleVariants = [failure.inCar]
-            }
-            fill(list, with: places)
+    private func showNearby(_ kind: Kind) async {
+        let before = controller?.topTemplate
+        var places: [Place] = [], why = "No hay nada cerca", more: String?
+        do {
+            places = try await PlaceSearch.nearby(kind, try await store.position())
+        } catch {
+            let failure = Failure(error)
+            (why, more) = (failure.title, failure.inCar)
         }
+        // Meanwhile the driver may have gone back to the map.
+        if controller?.topTemplate === before { open(list(kind.title, of: places, or: why, more), "what is near") }
     }
 
-    /// Also with nothing: until then the list does not write why it is empty.
-    private func fill(_ list: CPListTemplate, with places: [Place]) {
-        list.updateSections(places.isEmpty ? [] : [CPListSection(items: places.prefix(12).map(item))])
+    /// With its rows from the beginning: in a list that fills later the knob stays on the arrow that goes back, and the
+    /// first press leaves.
+    private func list(_ title: String, of places: [Place], or why: String, _ more: String? = nil) -> CPListTemplate {
+        let list = CPListTemplate(title: title, sections: places.isEmpty ? [] : [CPListSection(items: places.prefix(12).map(item))])
+        list.emptyViewTitleVariants = [why]
+        if let more { list.emptyViewSubtitleVariants = [more] }
+        return list
     }
 
     private func showSearch() {
@@ -379,7 +380,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
     func show(_ stage: String) {
         switch stage {
         case "places": showPlaces()
-        case "fuel", "sea": showNearby(.fuel)
+        case "fuel", "sea": Task { await showNearby(.fuel) }
         case "search": showSearch()
         default: break
         }
@@ -485,13 +486,9 @@ extension CarScene: CPSearchTemplateDelegate {
     }
 
     func searchTemplateSearchButtonPressed(_ searchTemplate: CPSearchTemplate) {
-        let list = CPListTemplate(title: "Resultados", sections: [])
-        list.emptyViewTitleVariants = ["Buscando"]
-        open(list, "the results")
         Task {
             await looking?.value // the answer to the last letters may still be on its way
-            list.emptyViewTitleVariants = [nothing]
-            fill(list, with: found)
+            if controller?.topTemplate === searchTemplate { open(list("Resultados", of: found, or: nothing), "the results") }
         }
     }
 }
