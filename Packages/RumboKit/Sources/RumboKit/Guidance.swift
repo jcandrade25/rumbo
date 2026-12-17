@@ -96,7 +96,7 @@ public struct Guidance: Sendable {
         guard RoutePolicy.trusts(accuracy: fix.accuracy) else { return progress(.unclear, away: 0) }
         let limit = RoutePolicy.limit(accuracy: fix.accuracy)
         let reach = RoutePolicy.reach(speed: fix.speed, seconds: lastTime.map { fix.time - $0 } ?? 0)
-        if fix.speed > 2, let course = fix.course { heading = course }
+        if fix.speed > 1, let course = fix.course { heading = course } // also in a queue
         guard let match = find(fix, limit: limit, reach: reach) else { return progress(.onRoute, away: 0) }
         // More route than the car could have driven: it took a short cut.
         let jump = lastTime != nil && match.progress > driven + reach

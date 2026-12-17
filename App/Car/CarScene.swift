@@ -26,6 +26,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
     func templateApplicationScene(_ scene: CPTemplateApplicationScene, didConnect interfaceController: CPInterfaceController, to window: CPWindow) {
         Diagnostics.log("CAR connected, \(Int(window.bounds.width))x\(Int(window.bounds.height)) at \(window.screen.scale)x")
         controller = interfaceController
+        interfaceController.delegate = self
         store.carConnected = true
         store.finish() // where it arrived before is not for the car
         let map = GameMapView(.car, in: scene), root = UIViewController()
@@ -190,8 +191,8 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
             shown.turn = now
             shown.paused = nil
             let next = route.steps.indices.contains(index + 1) && route.steps[index + 1].at - route.steps[index].at < 500 ? [route.steps[index + 1]] : []
-            // On a low screen a tall card takes the place of the arrival: two lines of words, or one with the turn after it.
-            let low = (map?.bounds.height ?? 0) < 300, letters = low ? (next.isEmpty ? 44 : 22) : Int.max
+            // On a low screen a tall card takes the place of the arrival: three lines of words, or two with the turn after it.
+            let low = (map?.bounds.height ?? 0) < 300, letters = low ? (next.isEmpty ? 44 : 30) : Int.max
             session.upcomingManeuvers = ([route.steps[index]] + next).map {
                 let turn = turn($0, on: route, side: low ? 34 : 50, letters: letters)
                 // Without it CarPlay writes the words where the distance goes, and the distance then takes their place.
@@ -345,6 +346,15 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         case "search": showSearch()
         default: break
         }
+    }
+}
+
+extension CarScene: CPInterfaceControllerDelegate {
+    /// CarPlay measures the card of the turn when it comes. Under a list it cannot, and then the card stays without words
+    /// until the next turn: back at the map, it gets the same one again.
+    func templateDidAppear(_ template: CPTemplate, animated: Bool) {
+        guard template === base, shown.paused == nil, let session, !session.upcomingManeuvers.isEmpty else { return }
+        session.upcomingManeuvers = session.upcomingManeuvers
     }
 }
 

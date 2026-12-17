@@ -45,7 +45,7 @@ public struct Parking: Sendable {
     /// `left` are the metres to the end, `inCar` is CarPlay connected, and `watched` is the map in front on the iPhone.
     public func isOver(at time: Double, left: Double, inCar: Bool, watched: Bool) -> Bool {
         if inCar { return false } // the car turns CarPlay off
-        let patience = left > Self.near ? (watched ? 3600.0 : 1200) : (watched ? 600 : 300)
+        let patience = left > Self.near ? (watched ? 3600.0 : 1800) : (watched ? 600 : 300)
         return time - drove > patience
     }
 }

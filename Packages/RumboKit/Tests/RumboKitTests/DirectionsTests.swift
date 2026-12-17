@@ -93,10 +93,10 @@ struct DirectionsTests {
 
     /// On the small line of the turn after, "Gira levemente a la derecha" came out as "Gira levemente a la…".
     @Test func aLongTurnHasAShortWay() {
-        #expect(Directions.step("Gira levemente a la derecha").variants() == ["Gira levemente a la derecha", "Leve a la derecha"])
-        #expect(Directions.step("Gira levemente a la derecha").variants(longest: 30) == ["Gira levemente a la derecha", "Leve a la derecha"])
+        #expect(Directions.step("Da una vuelta amplia a la derecha").variants() == ["Gira levemente a la derecha", "Leve a la derecha"])
+        #expect(Directions.step("Da una vuelta amplia a la derecha").variants(longest: 30) == ["Gira levemente a la derecha", "Leve a la derecha"])
         #expect(Directions.step("En la glorieta, toma la tercera salida").variants(longest: 30) == ["Glorieta, 3.ª salida"])
-        #expect(Directions.step("Gira levemente a la derecha por Calle 4").variants().last == "Leve a la derecha")
+        #expect(Directions.step("Da una vuelta amplia a la derecha por Calle 4").variants().last == "Leve a la derecha")
         // Of the turns that name no road, all have something for a line of 22 letters.
         for turn in Turn.allCases {
             for exit in ["", "3", "14B"] {

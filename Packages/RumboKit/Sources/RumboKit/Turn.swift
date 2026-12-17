@@ -39,13 +39,20 @@ extension Step {
     /// For the turn after the next one: its road, or what to do.
     public var brief: String { road.isEmpty ? action.startingLow : road }
 
+    /// A long action in fewer words, for the small line of the turn after the next one.
+    private var short: String? {
+        if !phrase.isEmpty { return nil }
+        if roundabout { return Int(exit).flatMap { turn == .uTurn ? nil : "Glorieta, \($0).ª salida" } ?? turn.short ?? turn.action }
+        return exit.isEmpty || !turn.action.contains("la salida") ? turn.short : "Salida \(exit)"
+    }
+
     /// What a card with room for so many letters may say: the car shows the longest one that fits.
     public func variants(longest: Int = .max) -> [String] {
         let roads = Words.forms(road)
         let ontos = onto.isEmpty ? [] : onto.hasSuffix(road) ? roads.map { String(onto.dropLast(road.count)) + $0 } : [onto]
-        let all = ontos.map { "\(action) \($0)" } + ontos.map(\.startingHigh) + [action] + (road.isEmpty ? [] : roads)
-        let short = all.filter { $0.count <= longest }
-        return short.isEmpty ? [all.min { $0.count < $1.count } ?? action] : short
+        let all = ontos.map { "\(action) \($0)" } + ontos.map(\.startingHigh) + [action] + (road.isEmpty ? [] : roads) + [short].compactMap { $0 }
+        let fit = all.filter { $0.count <= longest }
+        return fit.isEmpty ? [all.min { $0.count < $1.count } ?? action] : fit
     }
 }
 
@@ -71,6 +78,23 @@ extension Turn {
         case .arrive: return "Llegas a tu destino"
         case .arriveLeft: return "Tu destino está a la izquierda"
         case .arriveRight: return "Tu destino está a la derecha"
+        }
+    }
+
+    /// Only for the long ones.
+    var short: String? {
+        switch self {
+        case .slightLeft: return "Leve a la izquierda"
+        case .sharpLeft: return "Cerrado a la izquierda"
+        case .keepLeft: return "Por la izquierda"
+        case .slightRight: return "Leve a la derecha"
+        case .sharpRight: return "Cerrado a la derecha"
+        case .keepRight: return "Por la derecha"
+        case .exitLeft: return "Salida a la izquierda"
+        case .exitRight: return "Salida a la derecha"
+        case .arriveLeft: return "Destino a la izquierda"
+        case .arriveRight: return "Destino a la derecha"
+        default: return nil
         }
     }
 }

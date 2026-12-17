@@ -495,7 +495,7 @@ final class GameMapView: UIView, ObservableObject {
     // MARK: Streets
 
     private func readStreet() {
-        if driving {
+        if driving, !store.astray {
             let name = store.progress.flatMap { store.route?.road(at: $0.driven) } ?? ""
             if !name.isEmpty { return show(name) }
         }

@@ -28,7 +28,7 @@ final class NavigationStore: ObservableObject {
         var route: Route { guidance.route }
 
         fileprivate mutating func follow(_ route: Route) {
-            guidance = Guidance(route: route)
+            guidance = Guidance(route: route.facing(guidance.heading), heading: guidance.heading)
             planner = VoicePlanner()
             progress = nil
             rerouting = false
@@ -71,6 +71,8 @@ final class NavigationStore: ObservableObject {
     private var noticeEnd: Task<Void, Never>?
     private var clock: Timer?
     private var watchers: Set<ObjectIdentifier> = []
+    /// Where the car was heading when it last moved. Standing still, the GPS does not tell.
+    private var heading: (course: Double, time: Double)?
 
     var phase: Phase { offer != nil ? .choosing : trip != nil ? .driving : arrived != nil ? .arrived : .idle }
     var destination: Place? { offer?.place ?? trip?.place ?? arrived }
@@ -155,12 +157,15 @@ final class NavigationStore: ObservableObject {
 
     func start() {
         guard let offer else { return }
-        let rehearsed = Preferences.rehearses || trip?.rehearsed == true, chosen = offer.routes[offer.selected], route = chosen.facing(fix?.course)
+        let rehearsed = Preferences.rehearses || trip?.rehearsed == true, now = Date.timeIntervalSinceReferenceDate
+        // Some minutes later it may have been parked the other way round.
+        let course = heading.flatMap { now - $0.time < 180 ? $0.course : nil }
+        let chosen = offer.routes[offer.selected], route = chosen.facing(course)
         if Preferences.rehearses { Preferences.rehearses = false } // only for one trip
         cancel()
         detour?.cancel()
         arrived = nil
-        trip = Trip(place: offer.place, rehearsed: rehearsed, guidance: Guidance(route: route), parking: Parking(at: Date.timeIntervalSinceReferenceDate))
+        trip = Trip(place: offer.place, rehearsed: rehearsed, guidance: Guidance(route: route, heading: course), parking: Parking(at: now))
         PlaceStore.shared.save(offer.place, as: .recent)
         VoicePlayer.shared.say("\(offer.place.name), \(Words.spoken(time: route.time))", after: "start")
         if Demo.stage != nil {
@@ -194,7 +199,7 @@ final class NavigationStore: ObservableObject {
         if muted { VoicePlayer.shared.stop() }
     }
 
-    func tell(_ text: String) { tell(Notice(text: text, inCar: text)) }
+    func tell(_ text: String, kept: Bool = false) { tell(Notice(text: text, inCar: text), kept: kept) }
 
     func tell(_ error: any Error) {
         let failure = error as? Failure ?? Failure("Algo falló. Intenta otra vez")
@@ -241,12 +246,13 @@ final class NavigationStore: ObservableObject {
         cancel()
         end()
         // Without a word: the iPhone may be in a pocket by now. Whoever opens the app later sees what happened.
-        if left <= Parking.near { arrived = trip.place } else { tell(Notice(text: "Cerré el viaje: el carro llevaba rato quieto"), kept: true) }
+        if left <= Parking.near { arrived = trip.place } else { tell("Cerré el viaje: el carro llevaba rato quieto", kept: true) }
         Diagnostics.log("TRIP ends parked, \(Int(left)) m before the end")
     }
 
     private func received(_ fix: Fix) {
         self.fix = fix
+        if fix.speed > 2, let course = fix.course { heading = (course, fix.time) } // faster than somebody on foot
         guard var trip else { return }
         let progress = trip.guidance.update(with: fix)
         trip.progress = progress
@@ -268,7 +274,8 @@ final class NavigationStore: ObservableObject {
         case .arrived:
             return arrive(at: trip.place)
         case .lost:
-            trip.astray = true
+            // Told to turn around, that is still what there is to do.
+            trip.astray = !trip.route.turnsAround(at: progress.step)
             guard !trip.rerouting else { break }
             let ask = trip.pace.ask(at: fix.time)
             guard ask.now else { break }
@@ -298,13 +305,16 @@ final class NavigationStore: ObservableObject {
                 try Demo.shared.refuse()
                 let found = try await AppleRoutes.find(from: fix.coordinate, to: place.coordinate, several: false)
                 guard !Task.isCancelled, trip != nil else { return }
-                trip?.follow(found[0].facing(self.fix?.course))
+                trip?.follow(found[0])
                 Diagnostics.log("REROUTED")
                 if let last = self.fix { received(last) }
             } catch {
                 guard !Task.isCancelled, trip != nil else { return }
                 trip?.rerouting = false
-                if tells { tell("\((error as? Failure)?.text ?? "No se pudo recalcular"). Sigo con la ruta de antes") }
+                guard tells else { return }
+                let words = "\((error as? Failure)?.text ?? "No se pudo recalcular"). Sigo con la ruta de antes"
+                tell(words)
+                VoicePlayer.shared.say(words) // nobody may be looking
             }
         }
     }
