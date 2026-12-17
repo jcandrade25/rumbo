@@ -166,8 +166,9 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         }
         let choices = routes.enumerated().map { index, route in
             var names = route.name.isEmpty ? [Words.distance(route.distance)] : Words.through(route.name)
-            // When none of them fits CarPlay cuts the longest, and "Por la Aveni…" may be any route.
-            if !names.contains(where: { Self.lines($0, .systemFont(ofSize: 16), width: 114).count == 1 }) { names = names.suffix(1) }
+            // When none of them fits CarPlay cuts the longest, and "Por la Aveni…" may be any route. It has 114 points and
+            // measures a little wider than here: "Conexión Norte" fitted here and not there.
+            if !names.contains(where: { Self.lines($0, .systemFont(ofSize: 16), width: 108).count == 1 }) { names = names.suffix(1) }
             let more = [Words.distance(route.distance)] + (route.hasTolls ? ["con peajes"] : []) + (index == 0 && routes.count > 1 ? ["la más rápida"] : [])
             let choice = CPRouteChoice(summaryVariants: names, additionalInformationVariants: [more.joined(separator: ", "), Words.distance(route.distance)],
                                        selectionSummaryVariants: [Words.time(route.time)])
