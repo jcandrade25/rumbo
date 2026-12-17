@@ -1,0 +1,75 @@
+# Builds the app and takes pictures of it on a simulated iPhone and on the screen of a simulated car. They stay three
+# days in the artifacts "iphone" and "car". Free of charge in a public repository.
+name: app
+
+on:
+  push:
+    branches-ignore: ['probe/**']
+    paths: [App/**, Packages/RumboKit/Sources/**, project.yml, scripts/simulator/**, .github/workflows/app.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pictures:
+    runs-on: macos-26 # with an Apple chip: the map needs its graphics
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install XcodeGen
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+
+      # Before the Simulator starts: the two together take four times longer.
+      - name: Build for the Simulator
+        run: |
+          mkdir -p out
+          xcodegen generate
+          set -o pipefail
+          xcodebuild build -project Rumbo.xcodeproj -scheme Rumbo -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS="$(uname -m)" > out/build.txt 2>&1 ||
+            { grep -E "error:|warning: .*App/" out/build.txt | sort -u | head -80; tail -5 out/build.txt; exit 1; }
+          grep -E "warning:" out/build.txt | grep -E "/App/|/RumboKit/" | sort -u | head -40 || true
+
+      - name: The screens of the iPhone
+        timeout-minutes: 25
+        run: |
+          mkdir -p out/iphone
+          bash scripts/simulator/screens.sh out/iphone 2>&1 | tee out/iphone/steps.txt
+          exit "${PIPESTATUS[0]}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: iphone
+          path: out/iphone
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: The screen of the car
+        if: success() || failure()
+        timeout-minutes: 35
+        run: |
+          [ -d build/Build/Products/Debug-iphonesimulator/Rumbo.app ] || exit 1
+          mkdir -p out/car
+          bash scripts/simulator/car.sh out/car 2>&1 | tee out/car/steps.txt
+          exit "${PIPESTATUS[0]}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: car
+          path: out/car
+          if-no-files-found: ignore
+          retention-days: 3
