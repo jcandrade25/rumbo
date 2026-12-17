@@ -70,8 +70,8 @@ public struct Route: Identifiable, Equatable, Sendable {
         public var segment: Int
     }
 
-    public func match(_ c: Coordinate, in range: Range<Int>? = nil) -> Match? {
-        Geometry.nearest(to: c, on: line, in: range).map {
+    public func match(_ c: Coordinate, in range: Range<Int>? = nil, heading: Double? = nil) -> Match? {
+        Geometry.nearest(to: c, on: line, in: range, heading: heading).map {
             Match(distance: $0.distance, progress: cumulative[$0.segment] + (cumulative[$0.segment + 1] - cumulative[$0.segment]) * $0.along, segment: $0.segment)
         }
     }
@@ -112,6 +112,16 @@ public struct Route: Identifiable, Equatable, Sendable {
             if abs(Geometry.angle(from: a, to: b)) < 9, abs(Geometry.angle(from: b, to: c)) < 9 { return Geometry.angle(from: before, to: c) }
         }
         return nil
+    }
+
+    /// The same route, told to a car that is heading somewhere: Apple may start it behind the car, and then the first
+    /// thing to do is to turn around.
+    public func facing(_ course: Double?) -> Route {
+        guard let course, let ahead = point(at: 15)?.coordinate, let first = line.first,
+              abs(Geometry.angle(from: course, to: Geometry.bearing(first, ahead))) > 120 else { return self }
+        var route = self
+        route.steps.insert(Step(.uTurn, at: 0, phrase: "Da la vuelta cuando puedas"), at: 0)
+        return route
     }
 
     /// The road the car is on: the one the last turn led onto.

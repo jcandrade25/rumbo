@@ -109,7 +109,7 @@ struct GuidanceTests {
         var guidance = Guidance(route: route)
         for second in 0..<8 {
             let now = guidance.update(with: Sample.fix(route, 100, aside: 90, accuracy: 80, time: Double(second)))
-            #expect(now.status == .onRoute)
+            #expect(now.status == .unclear)
         }
     }
 
@@ -183,7 +183,7 @@ struct GuidanceTests {
         var guidance = Guidance(route: route)
         let before = guidance.update(with: Sample.fix(route, 600, time: 0))
         let after = guidance.update(with: Sample.fix(route, 790, accuracy: 100, time: 1))
-        #expect(after.status != .arrived)
+        #expect(after.status == .unclear)
         #expect(after.driven == before.driven)
         #expect(after.step == before.step)
     }
@@ -258,5 +258,57 @@ struct GlideTests {
             let bearing = try #require(frame).bearing
             #expect(bearing >= 349.9 || bearing <= 10.1)
         }
+    }
+}
+
+/// What a trip does when it does not go as planned.
+struct PatienceTests {
+    @Test func aRouteThatStartsBehindTheCarBeginsByTurningAround() throws {
+        let route = try #require(Sample.town())
+        let behind = route.facing(270)
+        #expect(behind.steps.count == route.steps.count + 1)
+        #expect(behind.steps[0].action == "Da la vuelta cuando puedas")
+        #expect(route.facing(80).steps == route.steps)
+        #expect(route.facing(180).steps == route.steps)
+        #expect(route.facing(nil).steps == route.steps)
+        // It is said at once, and once the car goes along the route comes the first turn.
+        var guidance = Guidance(route: behind), voice = VoicePlanner()
+        let before = guidance.update(with: Sample.fix(route, 0, speed: 0, time: 0))
+        #expect(voice.call(route: behind, progress: before, speed: 0)?.text == "Da la vuelta cuando puedas")
+        #expect(guidance.update(with: Sample.fix(route, 20, time: 9)).step == 1)
+    }
+
+    @Test func looksForAnotherRouteLessAndLessOften() {
+        var pace = ReroutePace(), asked: [Double] = [], told = 0
+        for second in 0...300 {
+            let answer = pace.ask(at: Double(second))
+            if answer.now { asked.append(Double(second)) }
+            if answer.first { told += 1 }
+        }
+        #expect(asked == [0, 10, 30, 70, 130, 190, 250])
+        #expect(told == 1)
+    }
+
+    @Test func aWhileOnTheRouteForgetsTheWaits() {
+        var pace = ReroutePace()
+        _ = pace.ask(at: 0)
+        for second in 1...15 { pace.follows(at: Double(second)) }
+        let soon = pace.ask(at: 16)
+        #expect(soon.now && !soon.first)
+        for second in 17...40 { pace.follows(at: Double(second)) }
+        let later = pace.ask(at: 41)
+        #expect(later.now && later.first)
+    }
+
+    @Test func aTripNobodyEndedEndsByItself() {
+        var parking = Parking(at: 0)
+        parking.saw(speed: 12, at: 100)
+        parking.saw(speed: 1.4, at: 180) // on foot
+        #expect(!parking.isOver(at: 200, left: 300, inCar: false, watched: false))
+        #expect(parking.isOver(at: 221, left: 300, inCar: false, watched: false))
+        #expect(!parking.isOver(at: 221, left: 300, inCar: false, watched: true))
+        #expect(!parking.isOver(at: 1200, left: 9000, inCar: false, watched: false)) // a traffic jam
+        #expect(parking.isOver(at: 1301, left: 9000, inCar: false, watched: false))
+        #expect(!parking.isOver(at: 9999, left: 300, inCar: true, watched: false))
     }
 }

@@ -58,7 +58,8 @@ public enum Geometry {
     }
 
     /// The nearest place of a line to a position: its segment, how far along it (0 to 1) and the metres between them.
-    public static func nearest(to c: Coordinate, on line: [Coordinate], in range: Range<Int>? = nil) -> (segment: Int, along: Double, distance: Double)? {
+    /// With a heading, only of the stretches that go more or less that way.
+    public static func nearest(to c: Coordinate, on line: [Coordinate], in range: Range<Int>? = nil, heading: Double? = nil) -> (segment: Int, along: Double, distance: Double)? {
         guard line.count > 1 else { return nil }
         let all = 0..<(line.count - 1)
         // Flat metres around the position: a segment is short enough for that.
@@ -68,6 +69,7 @@ public enum Geometry {
             let ax = (line[i].longitude - c.longitude) * kx, ay = (line[i].latitude - c.latitude) * ky
             let dx = (line[i + 1].longitude - line[i].longitude) * kx, dy = (line[i + 1].latitude - line[i].latitude) * ky
             let size = dx * dx + dy * dy
+            if let heading, size == 0 || abs(angle(from: heading, to: atan2(dx, dy) * 180 / .pi)) > 70 { continue }
             let t = size > 0 ? min(max(-(ax * dx + ay * dy) / size, 0), 1) : 0
             let x = ax + dx * t, y = ay + dy * t, d = (x * x + y * y).squareRoot()
             if best == nil || d < best!.distance { best = (i, t, d) }
