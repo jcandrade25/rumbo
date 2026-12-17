@@ -94,7 +94,8 @@ moment() {
   until_wrote "$ready" 90 || miss
   sleep "$wait"
 }
-[ "$XCODE" -lt 27 ] && icons="0.066 0.89" pan="0.945 0.358" || icons="0.037 0.945" pan="0.969 0.677" # at the bottom of the side, and over the map
+# At the bottom of the side, over the map, and on top of a list.
+[ "$XCODE" -lt 27 ] && icons="0.066 0.89" pan="0.945 0.358" back="0.178 0.092" || icons="0.037 0.945" pan="0.969 0.677" back="0.098 0.046"
 moment map "MAP car drawn" 6; shot external map-night
 tap $pan 4; shot external pan; tap_on Listo 3; shot external pan-over
 moment map "MAP car drawn" 6 -look day; shot external map-day
@@ -137,6 +138,19 @@ tap_on "row 1" 10; shot external trip-other
 tap_on Cancelar 4; shot external trip-on
 until_wrote ARRIVED 400 || miss; sleep 1; shot external trip-arrived 1 6 # the message of the arrival leaves by itself after 10 s
 tap_on Listo 4; shot external trip-after
+
+# The turn changes under a list, and with another app in front: back at the map, the card has all the words of the new one.
+for over in list icons; do
+  moment drive "DEMO driving" 2 -RumboAhead 700
+  [ $over = list ] && tap_on Lugares 1 || tap $icons 1
+  before=$(wrote_times " TURN ")
+  for _ in $(seq 90); do [ "$(wrote_times " TURN ")" -gt "$before" ] && break; sleep 1; done
+  [ "$(wrote_times " TURN ")" -gt "$before" ] || { say "the turn did not change under the $over"; miss; }
+  sleep 3
+  [ $over = list ] && tap $back 5 || tap $(place icons Rumbo) 5
+  shot external turned-under-$over
+done
+
 # What draws Apple's cards is a program apart: when it falls the car goes back to its icons.
 fell=$(grep -ac "CarPlayTemplateUIHost.*Terminating app" "$OUT/carplay.log")
 [ "$fell" = 0 ] || { say "CarPlay itself fell $fell times: look for \"Terminating app\" in carplay.log"; miss; }

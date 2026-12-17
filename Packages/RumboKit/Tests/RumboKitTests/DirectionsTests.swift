@@ -91,6 +91,23 @@ struct DirectionsTests {
         #expect(Directions.step("Da vuelta a la derecha por Calle 4").variants() == ["Gira a la derecha por la Calle 4", "Por la Calle 4", "Gira a la derecha", "Calle 4"])
     }
 
+    /// On the small line of the turn after, "Gira levemente a la derecha" came out as "Gira levemente a la…".
+    @Test func aLongTurnHasAShortWay() {
+        #expect(Directions.step("Gira levemente a la derecha").variants() == ["Gira levemente a la derecha", "Leve a la derecha"])
+        #expect(Directions.step("Gira levemente a la derecha").variants(longest: 30) == ["Gira levemente a la derecha", "Leve a la derecha"])
+        #expect(Directions.step("En la glorieta, toma la tercera salida").variants(longest: 30) == ["Glorieta, 3.ª salida"])
+        #expect(Directions.step("Gira levemente a la derecha por Calle 4").variants().last == "Leve a la derecha")
+        // Of the turns that name no road, all have something for a line of 22 letters.
+        for turn in Turn.allCases {
+            for exit in ["", "3", "14B"] {
+                for roundabout in [false, true] {
+                    let step = Step(turn, at: 0, roundabout: roundabout, exit: exit)
+                    #expect(step.variants().contains { $0.count <= 22 }, "\(step.action)")
+                }
+            }
+        }
+    }
+
     /// In the list of routes of a small screen, "Por la Avenida San Martín" came out as "Por la Avenid…".
     @Test func aRouteIsToldByItsRoad() {
         #expect(Words.through("Avenida San Martín") == ["Por la Avenida San Martín", "Por la Av. San Martín", "Avenida San Martín", "Av. San Martín"])

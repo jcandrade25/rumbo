@@ -70,6 +70,7 @@ print(*max(pros)[2:])' 2>/dev/null) && break
 
 # What the app has written since it was opened (App/Diagnostics.swift).
 wrote() { grep -q -- "$1" "$DATA/Documents/diagnostics.log" 2>/dev/null; }
+wrote_times() { grep -c -- "$1" "$DATA/Documents/diagnostics.log" 2>/dev/null; }
 # Waits until it writes something, for some seconds.
 until_wrote() {
   for _ in $(seq "$2"); do wrote "$1" && return; sleep 1; done
