@@ -7,6 +7,7 @@ import UIKit
 final class VoicePlayer: NSObject {
     static let shared = VoicePlayer()
 
+    private let session = AVAudioSession.sharedInstance()
     private let mouth = AVSpeechSynthesizer()
     private var chime: AVAudioPlayer?
     private var pending: [String] = []
@@ -19,12 +20,19 @@ final class VoicePlayer: NSObject {
     override init() {
         super.init()
         mouth.delegate = self
+        // As voice prompts, iOS also says when not to speak: see `promptStyle`.
+        try? session.setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
     }
 
     /// `sound` goes first. `urgent` cuts off whatever is being said.
     func say(_ text: String, after sound: String? = nil, urgent: Bool = false) {
         guard !Preferences.muted else { return }
         Diagnostics.log("VOICE \(urgent ? "now" : "next") (\(text.count) letters)")
+        // During a call or while Siri speaks, only the sound; while Siri listens, nothing.
+        guard session.promptStyle == .normal else {
+            if let sound { play(sound) }
+            return
+        }
         if urgent { hush() }
         guard take() else { return }
         pending.append(text)
@@ -34,7 +42,7 @@ final class VoicePlayer: NSObject {
 
     /// Only a sound.
     func play(_ sound: String) {
-        guard !Preferences.muted, take() else { return }
+        guard !Preferences.muted, session.promptStyle != .none, take() else { return }
         if !ring(sound) { release() }
     }
 
@@ -68,9 +76,7 @@ final class VoicePlayer: NSObject {
     }
 
     private func take() -> Bool {
-        let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.playback, mode: .voicePrompt, options: [.duckOthers, .interruptSpokenAudioAndMixWithOthers])
             try session.setActive(true)
             return true
         } catch { // a phone call has it
@@ -81,7 +87,7 @@ final class VoicePlayer: NSObject {
 
     private func release() {
         guard !mouth.isSpeaking, chime?.isPlaying != true, pending.isEmpty else { return }
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     private func settle() {

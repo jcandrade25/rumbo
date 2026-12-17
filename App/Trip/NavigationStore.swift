@@ -1,49 +1,89 @@
 import Combine
 import Foundation
 import RumboKit
-import UIKit
 
 /// The trip, shared by the iPhone and the car.
 @MainActor
 final class NavigationStore: ObservableObject {
     static let shared = NavigationStore()
 
-    enum Phase { case idle, planning, choosing, driving, arrived }
-    enum Event { case chosen, started, rerouting, rerouted, rerouteFailed, arrived, ended }
+    enum Phase { case idle, choosing, driving, arrived }
 
-    @Published private(set) var phase = Phase.idle
-    @Published private(set) var destination: Place?
-    /// The fastest first.
-    @Published private(set) var routes: [Route] = []
-    @Published private(set) var selected = 0
-    @Published private(set) var progress: TripProgress?
-    @Published private(set) var rerouting = false
+    /// The trip under way.
+    struct Trip: Identifiable {
+        let id = UUID()
+        let place: Place
+        /// The car drives by itself, to see a trip without moving.
+        let rehearsed: Bool
+        fileprivate(set) var guidance: Guidance
+        fileprivate(set) var progress: TripProgress?
+        fileprivate(set) var rerouting = false
+        fileprivate var planner = VoicePlanner(), pace = ReroutePace(), parking: Parking
+        /// Positions back on the route while another one is being looked for.
+        fileprivate var back = 0
+        fileprivate var logged: Int?
+
+        var route: Route { guidance.route }
+
+        fileprivate mutating func follow(_ route: Route) {
+            guidance = Guidance(route: route)
+            planner = VoicePlanner()
+            progress = nil
+            rerouting = false
+            logged = nil
+        }
+    }
+
+    /// The routes to a place, the fastest first, to choose one.
+    struct Offer: Identifiable {
+        let id = UUID()
+        let place: Place
+        let routes: [Route]
+        fileprivate(set) var selected = 0
+    }
+
+    /// The car has its own words: there nobody may be asked to pick up the iPhone.
+    struct Notice: Equatable {
+        var text: String
+        var inCar: String
+    }
+
+    @Published private(set) var trip: Trip?
+    /// The place whose routes are being looked for. The trip under way goes on meanwhile.
+    @Published private(set) var asking: Place?
+    @Published private(set) var offer: Offer?
+    /// Where the last trip ended, until somebody has seen it.
+    @Published private(set) var arrived: Place?
     @Published private(set) var fix: Fix?
     @Published private(set) var access = LocationSource.Access.unknown
     @Published private(set) var muted = Preferences.muted
     /// Something to tell, for a few seconds.
-    @Published private(set) var notice: String?
-    let events = PassthroughSubject<Event, Never>()
+    @Published private(set) var notice: Notice?
+    /// CarPlay is on, with this app in front or not.
+    var carConnected = false
     let location = LocationSource()
 
-    private var guidance: Guidance?
-    private var planner = VoicePlanner()
-    private var ticket = 0
-    private var nextReroute = Date.distantPast
+    private var planning: Task<Void, Never>?
+    private var detour: Task<Void, Never>?
     private var noticeEnd: Task<Void, Never>?
+    private var clock: Timer?
     private var watchers: Set<ObjectIdentifier> = []
-    private var lastStep: Int?
 
-    var route: Route? { routes.indices.contains(selected) ? routes[selected] : nil }
-    var step: Step? {
-        guard let route, let index = progress?.step, route.steps.indices.contains(index) else { return nil }
-        return route.steps[index]
-    }
-    var nextStep: Step? {
-        guard let route, let index = progress?.step, route.steps.indices.contains(index + 1) else { return nil }
-        return route.steps[index + 1]
-    }
+    var phase: Phase { offer != nil ? .choosing : trip != nil ? .driving : arrived != nil ? .arrived : .idle }
+    var destination: Place? { offer?.place ?? trip?.place ?? arrived }
+    var routes: [Route] { offer?.routes ?? trip.map { [$0.route] } ?? [] }
+    var selected: Int { offer?.selected ?? 0 }
+    var route: Route? { offer.map { $0.routes[$0.selected] } ?? trip?.route }
+    var progress: TripProgress? { trip?.progress }
+    var rerouting: Bool { trip?.rerouting == true }
+    var step: Step? { step(0) }
+    var nextStep: Step? { step(1) }
     var arrival: Date? { progress.map { Date().addingTimeInterval($0.remainingTime) } }
+
+    private func step(_ after: Int) -> Step? {
+        guard let trip, let index = trip.progress?.step, trip.route.steps.indices.contains(index + after) else { return nil }
+        return trip.route.steps[index + after]
+    }
 
     private init() {
         location.onFix = { [weak self] in self?.received($0) }
@@ -56,73 +96,87 @@ final class NavigationStore: ObservableObject {
         location.watch(!watchers.isEmpty)
     }
 
-    // MARK: Planning
+    /// Where the iPhone is now. It waits a little for a good position, and then takes one that is not too bad.
+    func position() async throws -> Coordinate {
+        if access == .refused { throw Failure("Falta el permiso de ubicación: Ajustes, Rumbo, Ubicación", inCar: "Falta el permiso de ubicación") }
+        for left in (0..<50).reversed() {
+            if let fix, location.fresh, fix.accuracy <= (left > 0 ? 100 : 1000) { return fix.coordinate }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        throw access == .vague ? Self.vague : Failure("Todavía no sé dónde estás. Intenta en un momento")
+    }
+
+    private static let vague = Failure("Activa la ubicación exacta: Ajustes, Rumbo, Ubicación", inCar: "La ubicación exacta está apagada")
+
+    private func changed(_ access: LocationSource.Access) {
+        self.access = access
+        if access == .vague { tell(Self.vague) }
+    }
+
+    // MARK: Choosing a route
 
     func plan(to place: Place) {
-        guard let here = fix?.coordinate else {
-            tell(access == .refused ? "Falta el permiso de ubicación: Ajustes, Rumbo, Ubicación" : "Todavía no sé dónde estás. Intenta en un momento")
-            return
-        }
-        if phase == .driving { stop() }
-        ticket += 1
-        let mine = ticket
-        destination = place
-        routes = []
-        selected = 0
-        phase = .planning
-        Task {
+        planning?.cancel()
+        arrived = nil
+        asking = place
+        planning = Task {
             do {
-                let found = try await AppleRoutes.find(from: here, to: place.coordinate, several: true)
-                guard mine == ticket, phase == .planning else { return }
-                routes = found
-                phase = .choosing
+                let found = try await AppleRoutes.find(from: try await position(), to: place.coordinate, several: true)
+                guard !Task.isCancelled else { return }
+                asking = nil
+                offer = Offer(place: place, routes: found)
                 Diagnostics.log("ROUTES \(found.count), the first one with \(found[0].steps.count) turns in \(Int(found[0].distance)) m")
-                events.send(.chosen)
             } catch {
-                guard mine == ticket, phase == .planning else { return }
-                clear()
-                tell((error as? AppleRoutes.Failure)?.text ?? "No se pudo buscar la ruta")
+                guard !Task.isCancelled else { return }
+                asking = nil
+                tell(error)
             }
         }
     }
 
     func select(_ index: Int) {
-        guard phase == .choosing, routes.indices.contains(index), index != selected else { return }
-        selected = index
+        guard let offer, offer.routes.indices.contains(index), index != offer.selected else { return }
+        self.offer?.selected = index
     }
 
+    /// Leaves the search or the choice of a route. The trip under way, if there is one, goes on.
+    func cancel() {
+        planning?.cancel()
+        asking = nil
+        offer = nil
+    }
+
+    // MARK: The trip
+
     func start() {
-        guard phase == .choosing, let route, let destination else { return }
-        routes = [route]
-        selected = 0
-        phase = .driving
-        follow(route)
-        PlaceStore.shared.save(destination, as: .recent)
-        if Preferences.rehearses || Demo.stage != nil { location.drive(route, from: Demo.shared.start(on: route), speed: Demo.shared.speed) }
+        guard let offer else { return }
+        let rehearsed = Preferences.rehearses || trip?.rehearsed == true, route = offer.routes[offer.selected].facing(fix?.course)
+        if Preferences.rehearses { Preferences.rehearses = false } // only for one trip
+        cancel()
+        detour?.cancel()
+        arrived = nil
+        trip = Trip(place: offer.place, rehearsed: rehearsed, guidance: Guidance(route: route), parking: Parking(at: Date.timeIntervalSinceReferenceDate))
+        PlaceStore.shared.save(offer.place, as: .recent)
+        VoicePlayer.shared.say("\(offer.place.name), \(Words.spoken(time: route.time))", after: "start")
+        if rehearsed || Demo.stage != nil { location.drive(route, from: Demo.shared.start(on: route), speed: Demo.shared.speed) }
         location.guide(true)
-        VoicePlayer.shared.say("\(destination.name), \(Words.spoken(time: route.time))", after: "start")
+        lookAtTheClock()
         Diagnostics.log("TRIP starts")
-        events.send(.started)
+        if rehearsed { tell("Viaje de ensayo: la posición no es real") }
         if let fix { received(fix) }
     }
 
-    /// Ends the trip, or leaves the choice of route.
+    /// Ends the trip by hand.
     func stop() {
-        let driving = phase == .driving
-        ticket += 1
-        clear()
-        guard driving else { return }
-        location.guide(false)
-        location.stopPretending()
+        cancel()
+        guard trip != nil else { return }
+        end()
         VoicePlayer.shared.stop()
         Diagnostics.log("TRIP ends by hand")
-        events.send(.ended)
     }
 
-    /// Leaves the screen that says it arrived.
-    func finish() {
-        if phase == .arrived { clear() }
-    }
+    /// Somebody has seen that it arrived.
+    func finish() { arrived = nil }
 
     func toggleVoice() {
         Preferences.muted.toggle()
@@ -130,98 +184,113 @@ final class NavigationStore: ObservableObject {
         if muted { VoicePlayer.shared.stop() }
     }
 
-    func tell(_ text: String) {
-        notice = text
+    func tell(_ text: String) { tell(Failure(text)) }
+
+    func tell(_ error: any Error) {
+        let failure = error as? Failure ?? Failure("Algo falló. Intenta otra vez")
+        notice = Notice(text: failure.text, inCar: failure.inCar)
         noticeEnd?.cancel()
         noticeEnd = Task {
-            try? await Task.sleep(for: .seconds(5))
+            try? await Task.sleep(for: .seconds(6))
             if !Task.isCancelled { notice = nil }
         }
     }
 
-    private func clear() {
-        phase = .idle
-        destination = nil
-        routes = []
-        selected = 0
-        progress = nil
-        guidance = nil
-        rerouting = false
-        lastStep = nil
+    /// Takes away what is being told.
+    func hush() {
+        noticeEnd?.cancel()
+        notice = nil
     }
 
-    // MARK: Driving
-
-    private func follow(_ route: Route) {
-        guidance = Guidance(route: route)
-        planner = VoicePlanner()
-        progress = nil
-        lastStep = nil
+    private func end() {
+        detour?.cancel()
+        clock?.invalidate()
+        trip = nil
+        location.guide(false)
+        location.stopPretending()
     }
 
-    private func changed(_ access: LocationSource.Access) {
-        self.access = access
-        if access == .vague { tell("Activa la ubicación exacta: Ajustes, Rumbo, Ubicación") }
+    /// In a car park the GPS may say nothing more, so the trip that nobody ended is looked for with a clock.
+    private func lookAtTheClock() {
+        clock?.invalidate()
+        let timer = Timer(timeInterval: 15, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.endIfParked() } }
+        RunLoop.main.add(timer, forMode: .common)
+        clock = timer
+    }
+
+    private func endIfParked() {
+        guard let trip, trip.parking.isOver(at: Date.timeIntervalSinceReferenceDate, left: trip.progress?.remaining ?? trip.route.length,
+                                            inCar: carConnected, watched: !watchers.isEmpty) else { return }
+        cancel()
+        end()
+        Diagnostics.log("TRIP ends parked")
     }
 
     private func received(_ fix: Fix) {
         self.fix = fix
-        guard phase == .driving, let route, var guide = guidance else { return }
-        let now = guide.update(with: fix)
-        guidance = guide
-        progress = now
-        switch now.status {
-        case .arrived:
-            arrive()
-        case .lost:
-            reroute(from: fix)
-        case .onRoute, .leaving:
-            guard !rerouting else { return }
-            if now.step != lastStep {
-                lastStep = now.step
-                Diagnostics.log("TURN \(now.step ?? -1) of \(route.steps.count) in \(Int(now.toStep)) m, gps \(Int(fix.accuracy)) m")
+        guard var trip else { return }
+        let progress = trip.guidance.update(with: fix)
+        trip.progress = progress
+        trip.parking.saw(speed: fix.speed, at: fix.time)
+        if progress.status == .onRoute {
+            if fix.speed > 2.5 { trip.pace.follows(at: fix.time) }
+            if trip.rerouting {
+                trip.back += 1
+                if trip.back > 1 { // it came back by itself
+                    detour?.cancel()
+                    trip.rerouting = false
+                }
             }
-            if let call = planner.call(route: route, progress: now, speed: fix.speed) {
+        }
+        switch progress.status {
+        case .unclear:
+            break
+        case .arrived:
+            return arrive(at: trip.place)
+        case .lost:
+            guard !trip.rerouting else { break }
+            let ask = trip.pace.ask(at: fix.time)
+            guard ask.now else { break }
+            Diagnostics.log("LOST \(Int(progress.awayFromRoute)) m away, gps \(Int(fix.accuracy)) m")
+            trip.rerouting = true
+            trip.back = 0
+            reroute(to: trip.place, from: fix, tells: ask.first)
+        case .onRoute, .leaving:
+            guard !trip.rerouting else { break }
+            if progress.step != trip.logged {
+                trip.logged = progress.step
+                Diagnostics.log("TURN \(progress.step ?? -1) of \(trip.route.steps.count) in \(Int(progress.toStep)) m, gps \(Int(fix.accuracy)) m")
+            }
+            if let call = trip.planner.call(route: trip.route, progress: progress, speed: fix.speed) {
                 VoicePlayer.shared.say(call.text, after: call.moment == .now ? "turn" : nil, urgent: call.moment == .now)
             }
         }
+        self.trip = trip
     }
 
-    private func reroute(from fix: Fix) {
-        guard !rerouting, Date() > nextReroute, let destination else { return }
-        rerouting = true
-        ticket += 1
-        let mine = ticket
-        Diagnostics.log("LOST \(Int(progress?.awayFromRoute ?? 0)) m away, gps \(Int(fix.accuracy)) m")
-        VoicePlayer.shared.play("reroute")
-        events.send(.rerouting)
-        Task {
+    /// `tells` is false when the car goes on losing its route: once is enough to know.
+    private func reroute(to place: Place, from fix: Fix, tells: Bool) {
+        if tells { VoicePlayer.shared.play("reroute") }
+        detour?.cancel()
+        detour = Task {
             do {
-                let found = try await AppleRoutes.find(from: fix.coordinate, to: destination.coordinate, several: false)
-                guard mine == ticket, phase == .driving else { return }
-                rerouting = false
-                routes = [found[0]]
-                follow(found[0])
+                let found = try await AppleRoutes.find(from: fix.coordinate, to: place.coordinate, several: false)
+                guard !Task.isCancelled, trip != nil else { return }
+                trip?.follow(found[0].facing(self.fix?.course))
                 Diagnostics.log("REROUTED")
-                events.send(.rerouted)
                 if let last = self.fix { received(last) }
             } catch {
-                guard mine == ticket, phase == .driving else { return }
-                rerouting = false
-                nextReroute = Date().addingTimeInterval(8)
-                tell("\((error as? AppleRoutes.Failure)?.text ?? "No se pudo recalcular"). Sigo con la ruta de antes")
-                events.send(.rerouteFailed)
+                guard !Task.isCancelled, trip != nil else { return }
+                trip?.rerouting = false
+                if tells { tell("\((error as? Failure)?.text ?? "No se pudo recalcular"). Sigo con la ruta de antes") }
             }
         }
     }
 
-    private func arrive() {
-        phase = .arrived
-        guidance = nil
-        location.guide(false)
-        location.stopPretending()
+    private func arrive(at place: Place) {
+        end()
+        arrived = place
         VoicePlayer.shared.say("Llegaste", after: "arrive")
         Diagnostics.log("ARRIVED")
-        events.send(.arrived)
     }
 }

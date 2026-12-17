@@ -46,6 +46,7 @@ final class Demo {
 
     func start() {
         guard let stage = Self.stage else { return }
+        Diagnostics.log("STAGE \(stage)")
         NavigationStore.shared.location.stand(at: Self.beginning, course: 200)
         guard ["choose", "drive", "arrive"].contains(stage) else { return }
         Task {
@@ -53,7 +54,7 @@ final class Demo {
             try? await Task.sleep(for: .seconds(2))
             for _ in 0..<5 where store.phase == .idle { // Apple may not answer the first time
                 store.plan(to: Self.end)
-                for _ in 0..<60 where store.phase == .planning { try? await Task.sleep(for: .milliseconds(500)) }
+                for _ in 0..<60 where store.asking != nil { try? await Task.sleep(for: .milliseconds(500)) }
             }
             guard store.phase == .choosing else { return Diagnostics.log("DEMO no route") }
             Diagnostics.log("DEMO choosing")

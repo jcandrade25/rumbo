@@ -31,7 +31,7 @@ struct SettingsScreen: View {
         Title("RUTAS")
         Switch(title: "Evitar peajes", detail: "", on: Binding(get: { tolls }, set: { tolls = $0; Preferences.avoidsTolls = $0 }))
         Switch(title: "Evitar autopistas", detail: "", on: Binding(get: { highways }, set: { highways = $0; Preferences.avoidsHighways = $0 }))
-        Switch(title: "Viaje de ensayo", detail: "El carro recorre la ruta solo, para verla sin moverte", on: Binding(get: { rehearses }, set: { rehearses = $0; Preferences.rehearses = $0 }))
+        Switch(title: "Viaje de ensayo", detail: "Solo el próximo: el carro recorre la ruta solo, para verla sin moverte", on: Binding(get: { rehearses }, set: { rehearses = $0; Preferences.rehearses = $0 }))
         Title("DE DÓNDE SALE")
         VStack(alignment: .leading, spacing: 10) {
             credit("Mapa", "© colaboradores de OpenStreetMap, con OpenMapTiles y OpenFreeMap", "https://www.openstreetmap.org/copyright")

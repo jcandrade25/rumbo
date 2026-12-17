@@ -4,8 +4,6 @@ import RumboKit
 /// Routes by car from Apple, with its traffic.
 @MainActor
 enum AppleRoutes {
-    struct Failure: Error { let text: String }
-
     static func find(from start: Coordinate, to end: Coordinate, several: Bool) async throws -> [Route] {
         let request = MKDirections.Request()
         request.source = MKMapItem(placemark: MKPlacemark(coordinate: start.location))
@@ -15,15 +13,18 @@ enum AppleRoutes {
         request.tollPreference = Preferences.avoidsTolls ? .avoid : .any
         request.highwayPreference = Preferences.avoidsHighways ? .avoid : .any
         do {
-            let routes = try await MKDirections(request: request).calculate().routes.compactMap(read).sorted { $0.time < $1.time }
-            guard !routes.isEmpty else { throw Failure(text: "No hay ruta por carro hasta allá") }
+            // Without a connection it may take a minute to say so.
+            let routes = try await within(20, else: Failure("Sin conexión para buscar la ruta")) {
+                try await MKDirections(request: request).calculate().routes.compactMap(read)
+            }.sorted { $0.time < $1.time }
+            guard !routes.isEmpty else { throw Failure("No hay ruta por carro hasta allá") }
             return Array(routes.prefix(3))
         } catch let error as MKError {
             Diagnostics.log("ROUTE refused: \(error.code.rawValue) \(error.localizedDescription)")
             switch error.code {
-            case .directionsNotFound, .placemarkNotFound: throw Failure(text: "No hay ruta por carro hasta allá")
-            case .loadingThrottled: throw Failure(text: "Muchas rutas seguidas. Espera un momento")
-            default: throw Failure(text: "Sin conexión para buscar la ruta")
+            case .directionsNotFound, .placemarkNotFound: throw Failure("No hay ruta por carro hasta allá")
+            case .loadingThrottled: throw Failure("Muchas rutas seguidas. Espera un momento")
+            default: throw Failure("Sin conexión para buscar la ruta")
             }
         }
     }

@@ -8,24 +8,26 @@ import UIKit
 @MainActor
 final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
     private var controller: CPInterfaceController?
-    private var window: CPWindow?
     private var map: GameMapView?
     private var base: CPMapTemplate?
-    private var trip: CPTrip?
     private var session: CPNavigationSession?
     private var subscriptions: Set<AnyCancellable> = []
     private var store: NavigationStore { .shared }
 
-    private var shownTrip = "", shownTurn = -1, shownNotice: String?
-    private var paused = false, panning = false
-    private var dragged = CGPoint.zero
-    private var looking: Task<Void, Never>?
+    /// What the screen shows now, to change only what is different.
+    private struct Shown {
+        var offer: UUID?, trip: UUID?, turn = "", paused = false, message: Message?, buttons = ""
+    }
+    private var shown = Shown()
+    private var panning = false, dragged = CGPoint.zero
+    private var telling: Task<Void, Never>?, looking: Task<Void, Never>?
     private var found: [Place] = []
 
     func templateApplicationScene(_ scene: CPTemplateApplicationScene, didConnect interfaceController: CPInterfaceController, to window: CPWindow) {
+        Diagnostics.log("CAR connected, \(Int(window.bounds.width))x\(Int(window.bounds.height)) at \(window.screen.scale)x")
         controller = interfaceController
-        self.window = window
-        let map = GameMapView(.car), root = UIViewController()
+        store.carConnected = true
+        let map = GameMapView(.car, in: scene), root = UIViewController()
         map.screenStyle = scene.contentStyle
         root.view = map
         window.rootViewController = root
@@ -38,27 +40,36 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         base.tripEstimateStyle = .dark
         self.base = base
         setButtons()
-        interfaceController.setRootTemplate(base, animated: false, completion: answer("the map"))
+        interfaceController.setRootTemplate(base, animated: false) { [weak self] done, error in
+            self?.answer("the map")(done, error)
+            // Before this there is no map template to show anything on.
+            if done, self?.base === base { self?.listen() }
+        }
+    }
 
+    private func listen() {
+        guard let map else { return }
         store.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.refresh() }.store(in: &subscriptions)
-        map.$following.removeDuplicates().dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.setButtons() }.store(in: &subscriptions)
-        Diagnostics.log("CAR connected, \(Int(window.bounds.width))x\(Int(window.bounds.height)) at \(window.screen.scale)x")
+        map.$following.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.setButtons() }.store(in: &subscriptions)
         refresh()
         Demo.shared.carReady(self)
     }
 
     func templateApplicationScene(_ scene: CPTemplateApplicationScene, didDisconnect interfaceController: CPInterfaceController, from window: CPWindow) {
+        Diagnostics.log("CAR disconnected")
         subscriptions = []
         looking?.cancel()
+        telling?.cancel()
         session?.cancelTrip() // the trip goes on, on the iPhone
         session = nil
-        trip = nil
         map?.removeFromSuperview()
         map = nil
         base = nil
-        self.window = nil
         controller = nil
-        Diagnostics.log("CAR disconnected")
+        shown = Shown()
+        panning = false
+        store.carConnected = false
+        store.finish() // if it arrived, it was said here
     }
 
     func contentStyleDidChange(_ contentStyle: UIUserInterfaceStyle) { map?.screenStyle = contentStyle }
@@ -87,135 +98,146 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
 
     private func setButtons() {
         guard let base, let map else { return }
-        if panning {
-            base.leadingNavigationBarButtons = [CPBarButton(title: "Listo") { [weak self] _ in self?.base?.dismissPanningInterface(animated: true) }]
-            base.trailingNavigationBarButtons = []
-            return
-        }
-        let search = CPBarButton(title: "Buscar") { [weak self] _ in self?.showSearch() }
-        base.trailingNavigationBarButtons = [search]
-        base.leadingNavigationBarButtons = session == nil
-            ? [CPBarButton(title: "Lugares") { [weak self] _ in self?.showPlaces() }]
-            : [CPBarButton(title: "Terminar") { _ in NavigationStore.shared.stop() }]
+        let leaving = store.asking != nil || store.phase == .choosing
+        let now = "\(panning) \(leaving) \(store.trip != nil) \(store.muted) \(map.following)"
+        guard now != shown.buttons else { return }
+        shown.buttons = now
 
+        func word(_ title: String, _ action: @escaping (CarScene) -> Void) -> CPBarButton {
+            CPBarButton(title: title) { [weak self] _ in if let self { action(self) } }
+        }
         func button(_ name: String, _ action: @escaping (CarScene) -> Void) -> CPMapButton {
             let button = CPMapButton { [weak self] _ in if let self { action(self) } }
             button.image = icon(name, 24)
             return button
         }
+        if panning {
+            base.leadingNavigationBarButtons = [word("Listo") { $0.base?.dismissPanningInterface(animated: true) }]
+            base.trailingNavigationBarButtons = []
+            return
+        }
+        if leaving {
+            base.leadingNavigationBarButtons = [word("Cancelar") { $0.store.cancel() }]
+            base.trailingNavigationBarButtons = []
+        } else {
+            base.leadingNavigationBarButtons = [store.trip == nil ? word("Lugares") { $0.showPlaces() } : word("Terminar") { $0.store.stop() }]
+            base.trailingNavigationBarButtons = [word("Buscar") { $0.showSearch() }]
+        }
         // The first one moves the map; once it has been moved, it goes back to the car.
         let place = map.following ? button("pan") { $0.base?.showPanningInterface(animated: true) } : button("me") { $0.map?.recenter() }
         base.mapButtons = [place, button("add") { $0.map?.zoom(by: 0.8) }, button("minus") { $0.map?.zoom(by: -0.8) },
-                           button(store.muted ? "mute" : "voice") { $0.store.toggleVoice(); $0.setButtons() }]
+                           button(store.muted ? "mute" : "voice") { $0.store.toggleVoice() }]
     }
 
     // MARK: What the trip does
 
     private func refresh() {
         guard let base else { return }
-        let now = "\(store.phase) \(store.routes.map(\.id))"
-        if now != shownTrip {
-            shownTrip = now
-            switch store.phase {
-            case .choosing:
-                end(arrived: false)
-                showRoutes()
-            case .driving:
-                begin()
-            case .arrived:
-                end(arrived: true)
-                say("¡Llegaste!", store.destination?.name ?? "", "arrive") { NavigationStore.shared.finish() }
-            case .idle, .planning:
-                base.hideTripPreviews()
-                end(arrived: false)
-            }
+        if store.offer?.id != shown.offer {
+            shown.offer = store.offer?.id
+            if let offer = store.offer { show(offer, on: base) } else { base.hideTripPreviews() }
         }
-        if store.phase == .driving { guide() }
-        if store.notice != shownNotice {
-            shownNotice = store.notice
-            if let notice = store.notice { say(notice, "", "warning") {} }
+        if store.trip?.id != shown.trip {
+            shown.trip = store.trip?.id
+            shown.turn = ""
+            shown.paused = false
+            if store.arrived == nil { session?.cancelTrip() } else { session?.finishTrip() }
+            session = store.trip.map { base.startNavigationSession(for: trip(to: $0.place, by: [$0.route])) }
         }
+        guide(on: base)
+        tell()
+        setButtons()
     }
 
-    private func say(_ title: String, _ detail: String, _ picture: String, then: @escaping () -> Void) {
-        guard let base else { return }
-        let ok = CPAlertAction(title: "Listo", style: .default) { [weak self] _ in
-            then()
-            self?.base?.dismissNavigationAlert(animated: true) { _ in }
-        }
-        let alert = CPNavigationAlert(titleVariants: [title], subtitleVariants: detail.isEmpty ? [] : [detail], image: MarkerArt.badge(picture),
-                                      primaryAction: ok, secondaryAction: nil, duration: 9)
-        base.dismissNavigationAlert(animated: false) { _ in }
-        base.present(navigationAlert: alert, animated: true)
-    }
-
-    private func makeTrip() -> CPTrip {
+    private func trip(to place: Place, by routes: [Route]) -> CPTrip {
         func item(_ place: Coordinate, _ name: String) -> MKMapItem {
             let item = MKMapItem(placemark: MKPlacemark(coordinate: place.location))
             item.name = name
             return item
         }
-        let start = store.route?.line.first ?? Demo.beginning
-        let choices = store.routes.enumerated().map { index, route in
+        let choices = routes.enumerated().map { index, route in
             let road = route.name.isEmpty ? Words.distance(route.distance) : "Por \(Words.withArticle(route.name))"
-            let more = [Words.distance(route.distance)] + (route.hasTolls ? ["con peajes"] : []) + (index == 0 && store.routes.count > 1 ? ["la más rápida"] : [])
+            let more = [Words.distance(route.distance)] + (route.hasTolls ? ["con peajes"] : []) + (index == 0 && routes.count > 1 ? ["la más rápida"] : [])
             let choice = CPRouteChoice(summaryVariants: [road], additionalInformationVariants: [more.joined(separator: ", "), Words.distance(route.distance)],
                                        selectionSummaryVariants: [Words.time(route.time)])
             choice.userInfo = index
             return choice
         }
-        let trip = CPTrip(origin: item(start, "Aquí"), destination: item(store.destination?.coordinate ?? start, store.destination?.name ?? ""), routeChoices: choices)
-        return trip
+        return CPTrip(origin: item(routes.first?.line.first ?? place.coordinate, "Aquí"), destination: item(place.coordinate, place.name), routeChoices: choices)
     }
 
-    private func showRoutes() {
-        guard let base, let route = store.route else { return }
-        let trip = makeTrip()
-        self.trip = trip
+    private func show(_ offer: NavigationStore.Offer, on base: CPMapTemplate) {
         closeLists()
+        let trip = trip(to: offer.place, by: offer.routes), first = offer.routes[offer.selected]
         base.showRouteChoicesPreview(for: trip, textConfiguration: CPTripPreviewTextConfiguration(startButtonTitle: "Ir", additionalRoutesButtonTitle: "Más rutas", overviewButtonTitle: "Ver ruta"))
-        base.update(CPTravelEstimates(distanceRemaining: Self.measure(route.distance), timeRemaining: route.time), for: trip, with: .default)
+        base.update(CPTravelEstimates(distanceRemaining: Self.measure(first.distance), timeRemaining: first.time), for: trip, with: .default)
     }
 
-    private func begin() {
-        guard let base else { return }
-        base.hideTripPreviews()
-        shownTurn = -1
-        guard session == nil else { return }
-        let trip = trip ?? makeTrip()
-        self.trip = trip
-        session = base.startNavigationSession(for: trip)
-        setButtons()
-    }
-
-    private func end(arrived: Bool) {
-        paused = false
-        guard let session else { return }
-        if arrived { session.finishTrip() } else { session.cancelTrip() }
-        self.session = nil
-        trip = nil
-        setButtons()
-    }
-
-    private func guide() {
-        guard let session, let base, let trip, let route = store.route, let progress = store.progress else { return }
-        if store.rerouting {
-            if !paused { session.pauseTrip(for: .rerouting, description: "Buscando otra ruta") }
-            paused = true
+    private func guide(on base: CPMapTemplate) {
+        guard let session, let trip = store.trip else { return }
+        if trip.rerouting {
+            if !shown.paused { session.pauseTrip(for: .rerouting, description: "Buscando otra ruta") }
+            shown.paused = true
             return
         }
-        guard let index = progress.step, route.steps.indices.contains(index) else { return }
-        if index != shownTurn || paused {
-            paused = false
-            shownTurn = index
+        let route = trip.route, index = trip.progress?.step ?? 0, now = "\(route.id) \(index)"
+        guard route.steps.indices.contains(index) else { return }
+        if now != shown.turn || shown.paused {
+            shown.turn = now
+            shown.paused = false
             let next = route.steps.indices.contains(index + 1) && route.steps[index + 1].at - route.steps[index].at < 500 ? [route.steps[index + 1]] : []
             session.upcomingManeuvers = ([route.steps[index]] + next).map { turn($0, on: route) }
         }
+        guard let progress = trip.progress else { return }
         if let turn = session.upcomingManeuvers.first {
             let time = progress.remaining > 0 ? progress.remainingTime * progress.toStep / progress.remaining : 0
             session.updateEstimates(CPTravelEstimates(distanceRemaining: Self.measure(progress.toStep), timeRemaining: time), for: turn)
         }
-        base.update(CPTravelEstimates(distanceRemaining: Self.measure(progress.remaining), timeRemaining: progress.remainingTime), for: trip, with: .default)
+        base.update(CPTravelEstimates(distanceRemaining: Self.measure(progress.remaining), timeRemaining: progress.remainingTime), for: session.trip, with: .default)
+    }
+
+    // MARK: Alerts
+
+    private enum Message: Equatable { case notice(NavigationStore.Notice), looking(Place), arrived(Place) }
+
+    /// Tells over the map what there is to tell. CarPlay takes one alert at a time, and none while there is another, so
+    /// each waits until the one before has gone.
+    private func tell() {
+        let now = store.notice.map(Message.notice) ?? store.asking.map(Message.looking) ?? store.arrived.map(Message.arrived)
+        guard now != shown.message else { return }
+        shown.message = now
+        let before = telling
+        before?.cancel()
+        telling = Task {
+            await before?.value
+            // Mostly Apple answers at once, and then there is nothing to wait for.
+            if case .looking = now { try? await Task.sleep(for: .milliseconds(700)) }
+            guard !Task.isCancelled, let base else { return }
+            if base.currentNavigationAlert != nil {
+                _ = try? await within(2, else: Failure("")) { await base.dismissNavigationAlert(animated: false) }
+            }
+            if !Task.isCancelled, let now { base.present(navigationAlert: alert(now), animated: true) }
+        }
+    }
+
+    private func alert(_ message: Message) -> CPNavigationAlert {
+        let title: String, detail: String, picture: String, button: String, seconds: TimeInterval
+        switch message {
+        case .notice(let notice): (title, detail, picture, button, seconds) = (notice.inCar, "", "warning", "Listo", 0)
+        case .looking(let place): (title, detail, picture, button, seconds) = ("Buscando la ruta", place.name, "route", "Cancelar", 0)
+        case .arrived(let place): (title, detail, picture, button, seconds) = ("¡Llegaste!", place.name, "arrive", "Listo", 10)
+        }
+        // With zero it stays until what it tells is over.
+        return CPNavigationAlert(titleVariants: [title], subtitleVariants: detail.isEmpty ? [] : [detail], image: MarkerArt.badge(picture),
+                                 primaryAction: CPAlertAction(title: button, style: .default) { [weak self] _ in self?.heard(message) }, secondaryAction: nil, duration: seconds)
+    }
+
+    private func heard(_ message: Message) {
+        switch message {
+        case .notice: store.hush()
+        case .looking: store.cancel()
+        case .arrived: store.finish()
+        }
     }
 
     private func turn(_ step: Step, on route: Route) -> CPManeuver {
@@ -281,11 +303,15 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         let list = CPListTemplate(title: kind.title, sections: [])
         list.emptyViewTitleVariants = ["Buscando"]
         open(list, "what is near")
-        guard let here = store.fix?.coordinate else { return list.emptyViewTitleVariants = ["Todavía no sé dónde estás"] }
         Task {
-            let places = try? await PlaceSearch.nearby(kind, here)
-            list.emptyViewTitleVariants = [places == nil ? "Sin conexión para buscar" : "No hay nada cerca"]
-            list.updateSections(places?.isEmpty == false ? [CPListSection(items: places!.prefix(12).map(item))] : [])
+            var places: [Place] = []
+            do {
+                places = try await PlaceSearch.nearby(kind, try await store.position())
+                list.emptyViewTitleVariants = ["No hay nada cerca"]
+            } catch {
+                list.emptyViewTitleVariants = [(error as? Failure)?.inCar ?? "Sin conexión para buscar"]
+            }
+            list.updateSections(places.isEmpty ? [] : [CPListSection(items: places.prefix(12).map(item))])
         }
     }
 
@@ -298,29 +324,47 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
 
     /// Opens a list by itself, for the pictures.
     func show(_ stage: String) {
-        if stage == "places" { showPlaces() }
+        switch stage {
+        case "places": showPlaces()
+        case "fuel": showNearby(.fuel)
+        case "search": showSearch()
+        default: break
+        }
     }
 }
 
 extension CarScene: CPMapTemplateDelegate {
     func mapTemplate(_ mapTemplate: CPMapTemplate, selectedPreviewFor trip: CPTrip, using routeChoice: CPRouteChoice) {
-        guard let index = routeChoice.userInfo as? Int else { return }
+        guard let index = routeChoice.userInfo as? Int, let offer = store.offer, offer.routes.indices.contains(index) else { return }
         store.select(index)
-        if store.routes.indices.contains(index) {
-            let route = store.routes[index]
-            mapTemplate.update(CPTravelEstimates(distanceRemaining: Self.measure(route.distance), timeRemaining: route.time), for: trip, with: .default)
-        }
+        let route = offer.routes[index]
+        mapTemplate.update(CPTravelEstimates(distanceRemaining: Self.measure(route.distance), timeRemaining: route.time), for: trip, with: .default)
     }
 
     func mapTemplate(_ mapTemplate: CPMapTemplate, startedTrip trip: CPTrip, using routeChoice: CPRouteChoice) {
         if let index = routeChoice.userInfo as? Int { store.select(index) }
-        self.trip = trip
         store.start()
     }
 
     func mapTemplateDidCancelNavigation(_ mapTemplate: CPMapTemplate) { store.stop() }
 
     func mapTemplate(_ mapTemplate: CPMapTemplate, displayStyleFor maneuver: CPManeuver) -> CPManeuverDisplayStyle { .leadingSymbol }
+
+    // With another app in front, the turn comes as a notification, and again when it is near.
+    func mapTemplate(_ mapTemplate: CPMapTemplate, shouldShowNotificationFor maneuver: CPManeuver) -> Bool { true }
+
+    func mapTemplate(_ mapTemplate: CPMapTemplate, shouldUpdateNotificationFor maneuver: CPManeuver, with travelEstimates: CPTravelEstimates) -> Bool {
+        travelEstimates.distanceRemaining.converted(to: .meters).value <= 400
+    }
+
+    func mapTemplate(_ mapTemplate: CPMapTemplate, shouldShowNotificationFor navigationAlert: CPNavigationAlert) -> Bool {
+        if case .looking = shown.message { return false }
+        return true
+    }
+
+    func mapTemplate(_ mapTemplate: CPMapTemplate, didDismiss navigationAlert: CPNavigationAlert, dismissalContext: CPNavigationAlert.DismissalContext) {
+        if dismissalContext == .timeout, case .arrived = shown.message { store.finish() }
+    }
 
     // With the knob.
     func mapTemplateDidShowPanningInterface(_ mapTemplate: CPMapTemplate) {

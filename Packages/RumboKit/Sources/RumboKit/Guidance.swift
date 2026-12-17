@@ -27,7 +27,7 @@ public struct TripProgress: Equatable, Sendable {
         case onRoute
         /// The signal is too poor to tell: everything else stays as it was.
         case unclear
-        /// Away from the route, with the evidence gathered so far.
+        /// Away from the route, with the evidence gathered so far: none while the car does not move.
         case leaving(strikes: Int)
         case lost
         case arrived
@@ -112,7 +112,7 @@ public struct Guidance: Sendable {
                 return progress(.lost, away: match.distance)
             }
         }
-        return progress(strikes > 0 ? .leaving(strikes: strikes) : .onRoute, away: match.distance)
+        return progress(off || away ? .leaving(strikes: strikes) : .onRoute, away: match.distance)
     }
 
     /// Where on the route the car is. Near the last place first and going the way the car goes, because a route can come

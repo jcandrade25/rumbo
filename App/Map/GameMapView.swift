@@ -40,6 +40,8 @@ final class GameMapView: UIView, ObservableObject {
     }
 
     private let screen: Screen
+    /// The scene of the car: its window does not know it.
+    private weak var home: UIScene?
     private let map: MLNMapView
     private let car = UIImageView(image: MarkerArt.car), cursor = UIImageView(image: MarkerArt.cursor)
     private var store: NavigationStore { .shared }
@@ -65,8 +67,9 @@ final class GameMapView: UIView, ObservableObject {
     private var comeBack: Task<Void, Never>?
     private var subscriptions: Set<AnyCancellable> = [], sceneSubscriptions: Set<AnyCancellable> = []
 
-    init(_ screen: Screen) {
+    init(_ screen: Screen, in home: UIScene? = nil) {
         self.screen = screen
+        self.home = home
         dark = Preferences.isDark(screen: .dark)
         let frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         map = MLNMapView(frame: frame, styleJSON: GameMapView.style(dark: dark))
@@ -128,17 +131,17 @@ final class GameMapView: UIView, ObservableObject {
         sceneSubscriptions = []
         link?.invalidate()
         link = nil
-        guard let window, let scene = window.windowScene else { return setAwake(false) }
+        guard let window, let scene = home ?? window.windowScene else { return setAwake(false) }
         link = window.screen.displayLink(withTarget: self, selector: #selector(tick))
         link?.add(to: .main, forMode: .common)
         let center = NotificationCenter.default
         center.publisher(for: UIScene.willEnterForegroundNotification, object: scene).sink { [weak self] _ in self?.setAwake(true) }.store(in: &sceneSubscriptions)
         center.publisher(for: UIScene.didEnterBackgroundNotification, object: scene).sink { [weak self] _ in self?.setAwake(false) }.store(in: &sceneSubscriptions)
-        if screen == .phone {
+        if screen == .phone, let phone = window.windowScene {
             // The window is always dark, for the panels and the clock: the scene still says what the iPhone looks like.
             window.overrideUserInterfaceStyle = .dark
-            screenStyle = scene.traitCollection.userInterfaceStyle
-            scene.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (scene: UIWindowScene, _: UITraitCollection) in
+            screenStyle = phone.traitCollection.userInterfaceStyle
+            phone.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (scene: UIWindowScene, _: UITraitCollection) in
                 self?.screenStyle = scene.traitCollection.userInterfaceStyle
             }
         }
@@ -146,6 +149,7 @@ final class GameMapView: UIView, ObservableObject {
     }
 
     private func setAwake(_ on: Bool) {
+        if on != awake { Diagnostics.log("MAP \(screen) \(on ? "awake" : "asleep")") }
         awake = on
         store.watch(self, on)
         if on {
@@ -170,15 +174,16 @@ final class GameMapView: UIView, ObservableObject {
     // MARK: Scenes
 
     private var driving: Bool { store.phase == .driving }
-    private var idle: Bool { store.phase == .idle || store.phase == .planning }
+    private var idle: Bool { store.phase == .idle }
 
     /// Takes what changed in the trip.
     private func refresh() {
         guard awake else { return }
-        if let fix = store.fix, fix != lastFix {
+        // A poor position would take the car off its street.
+        if let fix = store.fix, fix != lastFix, !(driving && store.progress?.status == .unclear) {
             lastFix = fix
-            let onRoute = driving ? store.progress.flatMap { $0.status == .onRoute && $0.awayFromRoute < 30 ? $0.driven : nil } : nil
-            glide.update(fix, on: onRoute == nil ? nil : store.route, driven: onRoute)
+            let driven = driving ? store.progress.flatMap { $0.status == .onRoute ? $0.driven : nil } : nil
+            glide.update(fix, on: driven == nil ? nil : store.route, driven: driven)
             if fix.speed > 3 { turns = true }
         }
         let now = "\(store.phase) \(store.routes.map(\.id)) \(store.selected) \(store.destination?.id.uuidString ?? "")"
@@ -439,7 +444,7 @@ final class GameMapView: UIView, ObservableObject {
 
     private func drawMarks() {
         guard let source = source("marks") else { return }
-        let target = store.destination ?? picked
+        let target = store.destination ?? store.asking ?? picked
         var now = marks.filter { $0.id != target?.id }.map { Mark(id: $0.id, picture: $0.picture, coordinate: $0.coordinate) }
         if let target { now.append(Mark(id: target.id, picture: "destination", coordinate: target.coordinate)) }
         if now != drawn {

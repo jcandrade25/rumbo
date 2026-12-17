@@ -16,7 +16,7 @@ struct RoutesPanel: View {
                 Spacer(minLength: 4)
                 Button {
                     Touch.play("back")
-                    store.stop()
+                    store.cancel()
                 } label: { Icon("close", 19).foregroundStyle(Color.soft).frame(width: 44, height: 44) }
                     .buttonStyle(Push()).accessibilityLabel("Cancelar")
             }
@@ -77,6 +77,10 @@ struct DrivingScreen: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             turn
+            if store.trip?.rehearsed == true {
+                Text("VIAJE DE ENSAYO").font(Theme.font(.menu, 15)).foregroundStyle(Color.ink).padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(Color.amber, in: RoundedRectangle(cornerRadius: 6))
+            }
             if let next = store.nextStep, let step = store.step, next.at - step.at < 500, !store.rerouting { then(next) }
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading) {

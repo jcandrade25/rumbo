@@ -38,9 +38,10 @@ connect_car() {
 }
 tap() { echo "$1 $2" >&3; sleep "${3:-2}"; } # across and down, from 0 to 1, and how long to wait after it
 icon() { grep -aoE "car-library: icon Rumbo at [0-9.]+ [0-9.]+" "$OUT/carplay.log" | tail -1 | awk '{print $5, $6}'; }
-# Opens the app on the car from its icon.
+# Opens the app on the car from its icon. If it was in front there before, CarPlay opens it by itself.
 open_in_car() {
   local where
+  for _ in $(seq 8); do wrote "CAR connected" && return; sleep 1; done
   for _ in 1 2 3 4; do
     where=$(icon)
     if [ -n "$where" ]; then
@@ -72,25 +73,28 @@ shot external icons
 
 open_app map; until_wrote "MAP phone drawn" 60
 open_in_car
-until_wrote "MAP car drawn" 60; sleep 6; shot external map-night
+until_wrote "MAP car drawn" 60 || miss; sleep 6; shot external map-night
 appearance light; sleep 10; shot external map-day; appearance dark
 
-# The rest of the app, each time from a fresh start: what to open, what it writes when it is there, and the picture.
+# The rest of the app, each time from a fresh start: the stage, what it writes when it is there, and how long to wait.
 moment() {
-  local stage="$1" ready="$2" name="$3"; shift 3
+  local stage="$1" ready="$2" wait="$3"; shift 3
   open_app "$stage" "$@"
   open_in_car
   until_wrote "$ready" 90 || miss
-  sleep 10; shot external "$name"
+  sleep "$wait"
 }
-moment places "CAR connected" places
-moment choose "DEMO choosing" choose
+moment places "CAR connected" 10; shot external places
+moment fuel "CAR connected" 14; shot external near
+moment search "CAR connected" 10; shot external search
+moment choose "DEMO choosing" 8; shot external choose
 for ahead in 0 700 2600; do
-  moment drive "DEMO driving" drive-$ahead -RumboAhead $ahead
+  moment drive "DEMO driving" 8 -RumboAhead $ahead; shot external drive-$ahead
   sleep 9; shot external drive-$ahead-later
 done
 appearance light; sleep 10; shot external drive-day; appearance dark
-moment arrive ARRIVED arrived
+moment arrive ARRIVED 3; shot external arrived
+sleep 14; shot external after # nobody touched it: it is back at the map
 # What draws Apple's cards is a program apart: when it falls the car goes back to its icons.
 fell=$(grep -ac "CarPlayTemplateUIHost.*Terminating app" "$OUT/carplay.log")
 [ "$fell" = 0 ] || { say "CarPlay itself fell $fell times: look for \"Terminating app\" in carplay.log"; miss; }

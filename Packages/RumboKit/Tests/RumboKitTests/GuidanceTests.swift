@@ -118,7 +118,7 @@ struct GuidanceTests {
         let route = try #require(Sample.town())
         var guidance = Guidance(route: route)
         for second in 0..<10 {
-            #expect(guidance.update(with: Sample.fix(route, 0, aside: 70, speed: 1, time: Double(second))).status == .onRoute)
+            #expect(guidance.update(with: Sample.fix(route, 0, aside: 70, speed: 1, time: Double(second))).status == .leaving(strikes: 0))
         }
         #expect(guidance.update(with: Sample.fix(route, 40, time: 12)).status == .onRoute)
     }

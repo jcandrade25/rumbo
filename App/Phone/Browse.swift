@@ -83,7 +83,7 @@ final class Browse: ObservableObject {
             map.found = found ?? []
             if found?.isEmpty != false {
                 self.kind = nil
-                NavigationStore.shared.tell(found == nil ? "Sin conexión para buscar" : "No encontré \(kind.title.lowercased()) por aquí")
+                NavigationStore.shared.tell(found == nil ? "Sin conexión para buscar" : "No encontré nada en \(kind.title) por aquí")
             }
         }
     }

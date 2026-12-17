@@ -8,7 +8,10 @@ final class LocationSource: NSObject {
 
     var onFix: ((Fix) -> Void)?
     var onAccess: ((Access) -> Void)?
+    /// There has been a position since it last began to listen, so that one is where the iPhone is now.
+    private(set) var fresh = false
     private let manager = CLLocationManager()
+    private var listening = false
     private var watching = false
     private var guiding = false
     private var rehearsal: Timer?
@@ -40,7 +43,9 @@ final class LocationSource: NSObject {
         manager.desiredAccuracy = guiding ? kCLLocationAccuracyBestForNavigation : kCLLocationAccuracyBest
         manager.distanceFilter = guiding ? kCLDistanceFilterNone : 5
         manager.allowsBackgroundLocationUpdates = guiding
-        if guiding || watching { manager.startUpdatingLocation() } else { manager.stopUpdatingLocation() }
+        if listening != (guiding || watching) { fresh = false }
+        listening = guiding || watching
+        if listening { manager.startUpdatingLocation() } else { manager.stopUpdatingLocation() }
         Diagnostics.log("GPS \(guiding ? "for a trip" : watching ? "for the map" : "off")")
     }
 
@@ -70,12 +75,18 @@ final class LocationSource: NSObject {
         guard rehearsal != nil else { return }
         rehearsal?.invalidate()
         rehearsal = nil
+        listening = false
         apply()
+    }
+
+    private func tell(_ fix: Fix) {
+        fresh = true
+        onFix?(fix)
     }
 
     private func rehearse(_ next: @escaping @MainActor () -> Fix?) {
         rehearsal?.invalidate()
-        let send: @MainActor () -> Void = { [weak self] in if let fix = next() { self?.onFix?(fix) } }
+        let send: @MainActor () -> Void = { [weak self] in if let fix = next() { self?.tell(fix) } }
         let timer = Timer(timeInterval: 1, repeats: true) { _ in MainActor.assumeIsolated { send() } }
         RunLoop.main.add(timer, forMode: .common) // it goes on while a list is being scrolled
         rehearsal = timer
@@ -103,7 +114,7 @@ extension LocationSource: CLLocationManagerDelegate {
         let fix = Fix(Coordinate(last.coordinate), accuracy: last.horizontalAccuracy, speed: last.speed,
                       course: last.course >= 0 && last.speed > 0.8 ? last.course : nil, time: last.timestamp.timeIntervalSinceReferenceDate)
         MainActor.assumeIsolated {
-            if rehearsal == nil { onFix?(fix) }
+            if rehearsal == nil { tell(fix) }
         }
     }
 

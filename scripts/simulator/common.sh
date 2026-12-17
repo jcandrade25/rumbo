@@ -53,6 +53,10 @@ print(*max(pros)[2:])' 2>/dev/null) && break
   done
   [ -n "$found" ] || { most 60 xcrun simctl list runtimes; fail "this Mac has no iPhone Pro to simulate"; }
   UDID=$(twice 120 xcrun simctl create Trial "${found#* }") || fail "the iPhone could not be made"
+  # In Spanish from its first start, and with it the words that Apple puts in the car.
+  local settings="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/Preferences/.GlobalPreferences.plist"
+  mkdir -p "$(dirname "$settings")"
+  plutil -create binary1 "$settings"; plutil -insert AppleLanguages -json '["es-CO"]' "$settings"; plutil -insert AppleLocale -string es_CO "$settings"
   caffeinate -dimsu -t 3400 >/dev/null 2>&1 &
   most 420 xcrun simctl boot "$UDID"; most 420 xcrun simctl bootstatus "$UDID" -b | tail -1
   twice 420 xcrun simctl install "$UDID" "$APP" || fail "the app did not install"
@@ -64,18 +68,24 @@ print(*max(pros)[2:])' 2>/dev/null) && break
   say "the iPhone is on: iOS ${found/ com.apple.CoreSimulator.SimDeviceType./, }, Xcode $XCODE"
 }
 
-# Opens the app in one of its stages (App/Demo.swift). Apple answers in the language of the iPhone.
-open_app() {
-  most 30 xcrun simctl terminate "$UDID" "$BUNDLE" 2>/dev/null
-  [ -f "$DATA/Documents/diagnostics.log" ] && cat "$DATA/Documents/diagnostics.log" >> "$OUT/diagnostics.log" && rm -f "$DATA/Documents/diagnostics.log"
-  local stage="$1"; shift
-  twice 120 xcrun simctl launch "$UDID" "$BUNDLE" -AppleLanguages "(es-CO)" -AppleLocale es_CO -RumboDemo "$stage" "$@" || fail "the app did not open"
-}
-# Waits until the app writes something, for some seconds.
+# What the app has written since it was opened (App/Diagnostics.swift).
+wrote() { grep -q -- "$1" "$DATA/Documents/diagnostics.log" 2>/dev/null; }
+# Waits until it writes something, for some seconds.
 until_wrote() {
-  for _ in $(seq "$2"); do grep -q -- "$1" "$DATA/Documents/diagnostics.log" 2>/dev/null && return; sleep 1; done
+  for _ in $(seq "$2"); do wrote "$1" && return; sleep 1; done
   say "the app never wrote \"$1\""
   return 1
+}
+# Opens the app in one of its stages (App/Demo.swift). Closed with `terminate`, CarPlay would open it again by itself and
+# without its stage; that may still happen, so it is checked.
+open_app() {
+  local stage="$1"; shift
+  for _ in 1 2 3; do
+    [ -f "$DATA/Documents/diagnostics.log" ] && cat "$DATA/Documents/diagnostics.log" >> "$OUT/diagnostics.log" && rm -f "$DATA/Documents/diagnostics.log"
+    twice 120 xcrun simctl launch --terminate-running-process "$UDID" "$BUNDLE" -RumboDemo "$stage" "$@" || fail "the app did not open"
+    until_wrote "STAGE $stage" 20 && return
+  done
+  fail "the app never got to $stage"
 }
 appearance() { most 60 xcrun simctl ui "$UDID" appearance "$1"; }
 

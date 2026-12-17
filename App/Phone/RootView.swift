@@ -9,13 +9,14 @@ struct RootView: View {
         ZStack {
             MapHolder(map: browse.map).ignoresSafeArea()
             switch store.phase {
-            case .idle, .planning: IdleScreen(browse: browse, map: browse.map)
+            case .idle: IdleScreen(browse: browse, map: browse.map)
             case .choosing: RoutesPanel()
             case .driving: DrivingScreen(map: browse.map)
             case .arrived: ArrivedScreen()
             }
+            if store.asking != nil { Planning() }
             if let notice = store.notice {
-                Text(notice).font(Theme.font(.text, 17)).foregroundStyle(Color.bright).multilineTextAlignment(.center)
+                Text(notice.text).font(Theme.font(.text, 17)).foregroundStyle(Color.bright).multilineTextAlignment(.center)
                     .padding(.horizontal, 18).padding(.vertical, 13).card()
                     .padding(.horizontal, 24).frame(maxHeight: .infinity, alignment: .center)
                     .transition(.opacity).allowsHitTesting(false)
@@ -55,7 +56,6 @@ private struct IdleScreen: View {
                 }
             }
             if let search = browse.search { SearchScreen(browse: browse, reason: search) }
-            if store.phase == .planning { Planning() }
         }
     }
 
@@ -102,12 +102,12 @@ private struct Planning: View {
             ProgressView().tint(.turquoise)
             VStack(alignment: .leading, spacing: 3) {
                 Text("Buscando la ruta").font(Theme.font(.bold, 18)).foregroundStyle(Color.bright)
-                Text(store.destination?.name ?? "").font(Theme.font(.text, 15)).foregroundStyle(Color.soft).lineLimit(1)
+                Text(store.asking?.name ?? "").font(Theme.font(.text, 15)).foregroundStyle(Color.soft).lineLimit(1)
             }
             Spacer(minLength: 8)
             Button {
                 Touch.play("back")
-                store.stop()
+                store.cancel()
             } label: { Icon("close", 18).foregroundStyle(Color.soft).frame(width: 44, height: 44) }
                 .buttonStyle(Push()).accessibilityLabel("Cancelar")
         }
