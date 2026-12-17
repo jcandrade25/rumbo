@@ -188,14 +188,23 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
             let next = route.steps.indices.contains(index + 1) && route.steps[index + 1].at - route.steps[index].at < 500 ? [route.steps[index + 1]] : []
             // On a low screen a tall card takes the place of the arrival: two lines of words, or one with the turn after it.
             let low = (map?.bounds.height ?? 0) < 300, letters = low ? (next.isEmpty ? 44 : 22) : Int.max
-            session.upcomingManeuvers = ([route.steps[index]] + next).map { turn($0, on: route, side: low ? 34 : 50, letters: letters) }
+            session.upcomingManeuvers = ([route.steps[index]] + next).map {
+                let turn = turn($0, on: route, side: low ? 34 : 50, letters: letters)
+                // Without it CarPlay writes the words where the distance goes, and the distance then takes their place.
+                turn.initialTravelEstimates = estimates(to: $0, in: trip)
+                return turn
+            }
         }
         guard let progress = trip.progress else { return }
-        if let turn = session.upcomingManeuvers.first {
-            let time = progress.remaining > 0 ? progress.remainingTime * progress.toStep / progress.remaining : 0
-            session.updateEstimates(CPTravelEstimates(distanceRemaining: Self.measure(progress.toStep), timeRemaining: time), for: turn)
-        }
+        if let turn = session.upcomingManeuvers.first { session.updateEstimates(estimates(to: route.steps[index], in: trip), for: turn) }
         base.update(CPTravelEstimates(distanceRemaining: Self.measure(progress.remaining), timeRemaining: progress.remainingTime), for: session.trip, with: .default)
+    }
+
+    /// How far from here a turn is.
+    private func estimates(to step: Step, in trip: NavigationStore.Trip) -> CPTravelEstimates {
+        let left = trip.progress?.remaining ?? trip.route.distance, time = trip.progress?.remainingTime ?? trip.route.time
+        let metres = max(step.at - (trip.progress?.driven ?? 0), 0)
+        return CPTravelEstimates(distanceRemaining: Self.measure(metres), timeRemaining: left > 0 ? time * metres / left : 0)
     }
 
     // MARK: Alerts
