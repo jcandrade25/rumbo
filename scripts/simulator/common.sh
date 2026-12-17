@@ -8,6 +8,9 @@ UDID=; DATA=
 
 say() { echo "$(date +%H:%M:%S) $*"; }
 fail() { say "FAIL: $*"; exit 1; }
+MISSED=0
+miss() { MISSED=$((MISSED + 1)); } # a screen that did not get where it had to; the others still get their pictures
+done_all() { [ "$MISSED" = 0 ] || fail "$MISSED screens did not get where they had to"; say "OK"; }
 # A command that hangs takes the whole run with it, pictures included, so every one has a limit in seconds.
 most() {
   python3 -c '

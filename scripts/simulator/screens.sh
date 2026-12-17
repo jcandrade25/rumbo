@@ -5,8 +5,6 @@ set -u
 cd "$(dirname "$0")/../.." || exit 2
 OUT="${1:-build/iphone}"; mkdir -p "$OUT"
 . scripts/simulator/common.sh
-MISSED=0
-miss() { MISSED=$((MISSED + 1)); }
 
 new_iphone
 appearance dark
@@ -23,5 +21,4 @@ done
 appearance light; sleep 10; shot internal drive-day
 appearance dark
 open_app arrive; until_wrote ARRIVED 90 || miss; sleep 4; shot internal arrived
-[ "$MISSED" = 0 ] || fail "$MISSED screens did not get where they had to"
-say "OK"
+done_all

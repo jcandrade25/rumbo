@@ -84,4 +84,21 @@ open_app map; until_wrote "MAP phone drawn" 60
 open_in_car
 until_wrote "MAP car drawn" 60; sleep 6; shot external map-night
 appearance light; sleep 10; shot external map-day; appearance dark
-say "OK"
+
+# The rest of the app, each time from a fresh start: what to open, what it writes when it is there, and the picture.
+moment() {
+  local stage="$1" ready="$2" name="$3"; shift 3
+  open_app "$stage" "$@"
+  open_in_car
+  until_wrote "$ready" 90 || miss
+  sleep 10; shot external "$name"
+}
+moment places "CAR connected" places
+moment choose "DEMO choosing" choose
+for ahead in 0 700 2600; do
+  moment drive "DEMO driving" drive-$ahead -RumboAhead $ahead
+  sleep 9; shot external drive-$ahead-later
+done
+appearance light; sleep 10; shot external drive-day; appearance dark
+moment arrive ARRIVED arrived
+done_all
