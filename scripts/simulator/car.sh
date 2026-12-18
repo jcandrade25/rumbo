@@ -104,6 +104,11 @@ moment map "MAP car drawn" 6; printf '0.5 0.5\n0.5 0.5\n' >&3; sleep 5; shot ext
 moment map "MAP car drawn" 6 -look day; shot external map-day
 moment places "MAP car drawn" 10; shot external places
 moment fuel "MAP car drawn" 14; shot external near
+# Mover open with the cursor next to a mark: it snaps to it, says what it is and offers Ir; Listo takes all that away.
+moment snap "SNAP car" 4; shot external snap
+[ -n "$(place words Ir)" ] || { say "the car has no Ir while snapped"; miss; }
+tap_on Listo 3; shot external snap-over
+[ -z "$(place words Ir)" ] || { say "Ir stayed after Listo"; miss; }
 moment sea "MAP car" 20; shot external nothing-near
 moment nowhere "MAP car" 10; shot external nowhere
 moment search "MAP car drawn" 10; shot external search
