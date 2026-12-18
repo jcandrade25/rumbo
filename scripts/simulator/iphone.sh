@@ -11,6 +11,9 @@ appearance dark
 open_app map; until_wrote "MAP phone drawn" 90 || miss; sleep 8; shot internal map-night
 appearance light; sleep 12; shot internal map-day
 for stage in card fuel; do open_app $stage; until_wrote "MAP phone drawn" 60; sleep 12; shot internal $stage; done
+# The cursor stops next to a mark: it snaps to it once and says what it is.
+open_app snap; until_wrote "SNAP phone" 60 || miss; sleep 3; shot internal snap
+[ "$(wrote_times 'SNAP phone')" = 1 ] || { say "the phone snapped $(wrote_times 'SNAP phone') times"; miss; }
 appearance dark
 for stage in places trips search settings; do open_app $stage; sleep 9; shot internal $stage; done
 open_app choose; until_wrote "DEMO choosing" 90 || miss; sleep 9; shot internal choose
