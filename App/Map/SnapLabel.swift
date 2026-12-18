@@ -2,13 +2,16 @@ import RumboKit
 import UIKit
 
 /// The box next to the cursor that says what it is stuck to: the name, and under it what kind of place it is. A touch
-/// opens that place.
+/// opens that place: the map hears it, because the box lets every finger through to the map under it.
 @MainActor
 final class SnapLabel: UIView {
+    /// What VoiceOver does with it: the same as a touch on it.
     var onTap: () -> Void = {}
     private let title = UILabel(), detail = UILabel()
     /// In the car the letters are bigger and the box wider.
     private let margin: CGSize, widest: CGFloat
+    /// The room it was last fitted to; below zero when the words changed since.
+    private var room: CGFloat = -1
 
     init(large: Bool) {
         margin = large ? CGSize(width: 10, height: 8) : CGSize(width: 8, height: 6)
@@ -16,29 +19,38 @@ final class SnapLabel: UIView {
         super.init(frame: .zero)
         backgroundColor = UIColor.black.withAlphaComponent(0.85)
         layer.cornerRadius = 4
-        for (label, font, colour) in [(title, Theme.uiFont(.bold, large ? 22 : 17), UIColor.white), (detail, Theme.uiFont(.text, large ? 16 : 13), Theme.soft)] {
+        for (label, font, colour, lines) in [(title, Theme.uiFont(.bold, large ? 22 : 17), UIColor.white, 2), (detail, Theme.uiFont(.text, large ? 16 : 13), Theme.soft, 1)] {
             label.font = font
             label.textColor = colour
-            label.numberOfLines = 1
+            label.numberOfLines = lines
             label.lineBreakMode = .byTruncatingTail
             addSubview(label)
         }
         isAccessibilityElement = true
         accessibilityTraits = .button
-        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+        // A finger that starts a drag on the box moves the map, as anywhere else.
+        isUserInteractionEnabled = false
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError("not used") }
 
-    /// Takes the words and the size they need; where it goes is for the map to say.
+    /// Takes the words; `fit(room:)` gives it its size, and where it goes is for the map to say.
     func show(_ label: PlaceLabel) {
         title.text = label.title
         detail.text = label.detail
         detail.isHidden = label.detail.isEmpty
         accessibilityLabel = label.detail.isEmpty ? label.title : "\(label.title), \(label.detail)"
-        let room = widest - 2 * margin.width, free = CGSize(width: room, height: .greatestFiniteMagnitude)
+        room = -1
+    }
+
+    /// As wide as its words, up to the widest box and to `room`, the points there are beside the cursor. A name that does
+    /// not fit goes on in a second line.
+    func fit(room: CGFloat) {
+        guard room != self.room else { return }
+        self.room = room
+        let inner = max(min(widest, room) - 2 * margin.width, 40), free = CGSize(width: inner, height: .greatestFiniteMagnitude)
         let top = title.sizeThatFits(free), bottom = detail.isHidden ? .zero : detail.sizeThatFits(free)
-        let width = ceil(min(max(top.width, bottom.width), room))
+        let width = ceil(min(max(top.width, bottom.width), inner))
         title.frame = CGRect(x: margin.width, y: margin.height, width: width, height: ceil(top.height))
         detail.frame = CGRect(x: margin.width, y: title.frame.maxY, width: width, height: ceil(bottom.height))
         bounds.size = CGSize(width: width + 2 * margin.width, height: (detail.isHidden ? title.frame.maxY : detail.frame.maxY) + margin.height)
@@ -48,6 +60,4 @@ final class SnapLabel: UIView {
         onTap()
         return true
     }
-
-    @objc private func tapped() { onTap() }
 }

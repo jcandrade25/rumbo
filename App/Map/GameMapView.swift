@@ -383,11 +383,10 @@ final class GameMapView: UIView, ObservableObject {
         cursor.isHidden = !shown
         cursor.center = middle
         label.isHidden = !shown || snapped == nil
-        if !label.isHidden { // to the right of the cursor, or to its left when it does not fit
-            let gap: CGFloat = screen == .car ? 30 : 24, size = label.bounds.size
-            var left = middle.x + gap
-            if left + size.width > bounds.width - safeAreaInsets.right - 8 { left = middle.x - gap - size.width }
-            label.frame.origin = CGPoint(x: left.rounded(), y: (middle.y - size.height / 2).rounded())
+        if !label.isHidden { // to the right of the cursor, as wide as there is room: a long name takes a second line
+            let gap: CGFloat = screen == .car ? 30 : 24
+            label.fit(room: CGFloat(Snap.labelRoom(cursor: Double(middle.x), gap: Double(gap), edge: Double(bounds.width - safeAreaInsets.right))))
+            label.frame.origin = CGPoint(x: (middle.x + gap).rounded(), y: (middle.y - label.bounds.height / 2).rounded())
         }
         guard let pose = glide.pose, map.style != nil else { return car.isHidden = true }
         let point = map.convert(pose.coordinate.location, toPointTo: self)
@@ -448,6 +447,8 @@ final class GameMapView: UIView, ObservableObject {
             return
         }
         guard idle else { return }
+        // The box lets the map's fingers through, so its touch comes here.
+        if let snapped, !label.isHidden, label.frame.contains(tap.location(in: self)) { return onPlace(snapped) }
         if let mark = map.visibleFeatures(in: area, styleLayerIdentifiers: ["marks"]).first, let id = mark.attribute(forKey: "id") as? String,
            let place = marks.first(where: { $0.id.uuidString == id }) {
             return onPlace(place)
@@ -708,8 +709,9 @@ extension GameMapView: @preconcurrency MLNMapViewDelegate {
         comeBackLater()
         streetPlace = nil
         wake()
-        // After this call, so that the map no longer counts the hand in the reason of the next move.
-        if touch, screen == .phone { DispatchQueue.main.async { [weak self] in self?.snapHere() } }
+        // After this call, so that the map no longer counts the hand in the reason of the next move. A finger that only
+        // caught the gliding map is still down: it sticks when that finger moves the map and lets go.
+        if Snap.sticks(after: reason.rawValue), screen == .phone { DispatchQueue.main.async { [weak self] in self?.snapHere() } }
     }
 
     private static func isTouch(_ reason: MLNCameraChangeReason) -> Bool {
