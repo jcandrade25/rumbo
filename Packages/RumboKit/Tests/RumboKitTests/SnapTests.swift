@@ -62,4 +62,18 @@ struct SnapTests {
         #expect(Snap.labelRoom(cursor: 450, gap: 30, edge: 800) >= 300) // the car: the widest box fits
         #expect(Snap.labelRoom(cursor: 390, gap: 24, edge: 402) == 0)
     }
+
+    /// While the knob moves the map, CarPlay draws a round arrow in the middle of each side: the right one on the cursor's
+    /// height, the bottom one under it. The car of the simulator is 400 x 240 points (800 x 480 pixels, two to a point), its
+    /// map free from 48 to 357 across, the cursor in the middle, the arrows 35 points across. A car of 720 x 480 points at
+    /// one pixel to a point has them as big on the glass: twice the points. In both, the box goes below and to the right of
+    /// the cursor, out of both arrows, and still has room.
+    @Test func theCarBoxStaysOutOfCarPlaysArrows() {
+        for (x, y, right, bottom, arrow) in [(204.0, 141.0, 357.0, 240.0, 17.5), (400.0, 280.0, 720.0, 480.0, 35.0)] {
+            let gap = Snap.carLabelGap(height: bottom)
+            #expect(gap > arrow + 3)
+            #expect(Snap.labelRoom(cursor: x, gap: gap, edge: right) >= 100)
+            #expect(Snap.labelRoom(cursor: y, gap: gap, edge: bottom) >= 60)
+        }
+    }
 }
