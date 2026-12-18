@@ -5,14 +5,7 @@ import Testing
 struct VoiceTests {
     /// Everything that is said driving a route at one speed, a position a second.
     private func drive(_ route: Route, speed: Double, from start: Double = 0) -> [String] {
-        var guidance = Guidance(route: route), voice = VoicePlanner(), said: [String] = []
-        for second in 0... {
-            let metres = start + Double(second) * speed
-            let progress = guidance.update(with: Sample.fix(route, metres, speed: speed, time: Double(second)))
-            if progress.status == .arrived || metres > route.length { break }
-            if let call = voice.call(route: route, progress: progress, speed: speed) { said.append(call.text) }
-        }
-        return said
+        Sample.calls(route, speed: speed, from: start).map(\.text)
     }
 
     @Test func eachTurnIsSaidTwiceInTown() throws {

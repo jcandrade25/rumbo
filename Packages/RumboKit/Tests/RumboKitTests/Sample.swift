@@ -14,6 +14,18 @@ enum Sample {
         ])
     }
 
+    /// Everything the voice calls driving a route at one speed, a position a second.
+    static func calls(_ route: Route, speed: Double, from start: Double = 0) -> [VoicePlanner.Call] {
+        var guidance = Guidance(route: route), voice = VoicePlanner(), calls: [VoicePlanner.Call] = []
+        for second in 0... {
+            let metres = start + Double(second) * speed
+            let progress = guidance.update(with: fix(route, metres, speed: speed, time: Double(second)))
+            if progress.status == .arrived || metres > route.length { break }
+            if let call = voice.call(route: route, progress: progress, speed: speed) { calls.append(call) }
+        }
+        return calls
+    }
+
     /// A point every 50 m, as the maps give them.
     static func points(from a: Coordinate, to b: Coordinate) -> [Coordinate] {
         let length = Geometry.distance(a, b), bearing = Geometry.bearing(a, b), count = max(Int((length / 50).rounded()), 1)
