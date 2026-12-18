@@ -65,4 +65,42 @@ struct LineTests {
         #expect(VoiceChoice.resolve(stored: "b", available: []) == "")
         #expect(VoiceChoice.resolve(stored: nil, available: []) == "")
     }
+
+    /// Arriving at a walk: the last turn's line still sounds when the arrival comes. It waits, and nothing is lost.
+    @Test func aLineWhileAnotherSoundsWaitsItsTurn() {
+        var queue = LineQueue<String>()
+        let first = queue.add(["turn", "almost-1"], urgent: false)
+        let second = queue.add(["arrive", "arrive-2"], urgent: false)
+        let after = (0..<4).map { _ in queue.ended() }
+        #expect(first == "turn")
+        #expect(second == nil) // something sounds
+        #expect(after == ["almost-1", "arrive", "arrive-2", nil])
+        #expect(queue.isIdle)
+    }
+
+    @Test func anUrgentLineCutsWhatSoundsAndWhatWaits() {
+        var queue = LineQueue<String>()
+        _ = queue.add(["start", "start-1"], urgent: false)
+        _ = queue.add(["reroute", "wrongway-1"], urgent: false)
+        let now = queue.add(["turn", "right-2"], urgent: true)
+        let after = (0..<2).map { _ in queue.ended() }
+        #expect(now == "turn")
+        #expect(after == ["right-2", nil])
+    }
+
+    @Test func aLineWithNothingToPlayStartsNothing() {
+        var queue = LineQueue<String>()
+        let none = queue.add([], urgent: false)
+        #expect(none == nil)
+        #expect(queue.isIdle)
+    }
+
+    @Test func clearingLeavesNothing() {
+        var queue = LineQueue<String>()
+        _ = queue.add(["turn", "left-1"], urgent: false)
+        queue.clear()
+        let next = queue.ended()
+        #expect(queue.isIdle)
+        #expect(next == nil)
+    }
 }
