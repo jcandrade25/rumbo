@@ -7,7 +7,8 @@ import RumboKit
 final class Demo {
     static let shared = Demo()
     /// map, card, fuel, places, trips, search, settings, choose, drive, arrive, astray (it takes another way than the
-    /// chosen one), island (where no road goes), sea (with nothing near) or nowhere (there is no position yet).
+    /// chosen one), island (where no road goes), sea (with nothing near), nowhere (there is no position yet) or snap (the
+    /// cursor next to the mark of the Popa: it sticks to it).
     nonisolated static let stage = UserDefaults.standard.string(forKey: "RumboDemo")
 
     /// In Cartagena: next to the Centro Histórico, and the hospital at the other end of Bocagrande. With `-RumboFar YES`, an
@@ -18,6 +19,8 @@ final class Demo {
         : Place(name: "Nuevo Hospital de Bocagrande", detail: "Calle 5 # 6-49, Castillogrande", coordinate: Coordinate(10.3956, -75.5560), picture: "health")
     static let island = Place(name: "San Andrés", detail: "Isla de San Andrés", coordinate: Coordinate(12.5847, -81.7006))
     static let card = Place(name: "Castillo San Felipe de Barajas", detail: "Pie del Cerro, Cartagena", coordinate: Coordinate(10.4226, -75.5392), picture: "photo")
+    /// 40 m north of the mark of the Popa: near enough for the cursor to stick to it.
+    static let snapNear = Geometry.offset(Coordinate(10.4199, -75.5252), bearing: 0, by: 40)
 
     static var book: PlaceBook {
         var book = PlaceBook()

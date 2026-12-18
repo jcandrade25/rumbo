@@ -65,12 +65,13 @@ struct MapScreen: View {
         VStack(alignment: .trailing, spacing: 2) {
             if !map.following { Prompt(title: "VOLVER", icon: "me") { Touch.play("select"); map.recenter() } }
             Prompt(title: map.flat ? "VISTA 3D" : "VISTA 2D", icon: "map") { Touch.play("select"); map.flat.toggle() }
-            Prompt(title: "AÑADIR MARCADOR", icon: "mark") { browse.open(map.spot(at: map.aim)) }
+            Prompt(title: "AÑADIR MARCADOR", icon: "mark") { browse.open(map.snapped ?? map.spot(at: map.aim)) }
             Prompt(title: "FIJAR DESTINO", icon: "route") { setDestination() }
         }
     }
 
     private func setDestination() {
+        if let snapped = map.snapped { return browse.go(to: snapped) } // stuck to a place: there it goes
         if let here = store.fix?.coordinate, Geometry.distance(here, map.aim) < 40 {
             Touch.play("back")
             store.tell(NavigationStore.Notice(title: "Mueve el mapa", detail: "Ponlo en el lugar y vuelve a tocar FIJAR DESTINO"))

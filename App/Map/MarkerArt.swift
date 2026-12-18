@@ -127,6 +127,8 @@ enum MarkerArt {
     }
 
     static let cursor = draw(46, 46) { _ in arcs(23, radius: 19.5, colour: .white, width: 2.6) }
+    /// The cursor closed on something it is stuck to.
+    static let cursorHeld = draw(46, 46) { _ in arcs(23, radius: 15.5, colour: .white, width: 3) }
 
     private static var destination: UIImage {
         draw(54, 54) { context in

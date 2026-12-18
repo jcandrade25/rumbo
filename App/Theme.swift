@@ -36,6 +36,11 @@ enum Theme {
         letters[letter.rawValue].map { .custom($0, fixedSize: size) } ?? .system(size: size, weight: letter == .text ? .regular : .semibold)
     }
 
+    /// The same letters, for what UIKit draws on the map.
+    static func uiFont(_ letter: Letter, _ size: CGFloat) -> UIFont {
+        letters[letter.rawValue].flatMap { UIFont(name: $0, size: size) } ?? .systemFont(ofSize: size, weight: letter == .text ? .regular : .semibold)
+    }
+
     // MARK: Drawings
 
     private static let symbols = [

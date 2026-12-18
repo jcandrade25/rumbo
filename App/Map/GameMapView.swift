@@ -23,6 +23,10 @@ final class GameMapView: UIView, ObservableObject {
     var picked: Place? { didSet { drawMarks(); changeScene() } }
     var onPlace: (Place) -> Void = { _ in }
     var onRoute: (Int) -> Void = { _ in }
+    /// What is under the cursor while it is stuck to it.
+    @Published private(set) var snapped: Place?
+    /// Which one it is, to know when it changes.
+    private(set) var snappedKey: String?
     /// Whether the screen it is on looks light or dark.
     var screenStyle = UIUserInterfaceStyle.dark { didSet { refreshLook() } }
 
@@ -44,6 +48,11 @@ final class GameMapView: UIView, ObservableObject {
     private weak var home: UIScene?
     private let map: MLNMapView
     private let car = UIImageView(image: MarkerArt.car), cursor = UIImageView(image: MarkerArt.cursor)
+    /// What the cursor is stuck to, next to it.
+    private let label: SnapLabel
+    /// The map is going by itself to what the cursor sticks to: that is not somebody moving it.
+    private var gliding = false
+    private var showedDemo = false
     private var store: NavigationStore { .shared }
     private var glide = Glide()
     private var dark: Bool
@@ -73,6 +82,7 @@ final class GameMapView: UIView, ObservableObject {
         dark = Preferences.isDark(screen: .dark)
         let frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         map = MLNMapView(frame: frame, styleJSON: GameMapView.style(dark: dark))
+        label = SnapLabel(large: screen == .car)
         super.init(frame: frame)
         map.delegate = self
         map.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -93,6 +103,11 @@ final class GameMapView: UIView, ObservableObject {
             view.isHidden = true
             addSubview(view)
         }
+        label.isHidden = true
+        label.onTap = { [weak self] in
+            if let self, let place = self.snapped { self.onPlace(place) }
+        }
+        addSubview(label)
         if screen == .phone { addTouches() }
         store.objectWillChange.merge(with: PlaceStore.shared.objectWillChange).receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refresh() }.store(in: &subscriptions)
@@ -356,8 +371,16 @@ final class GameMapView: UIView, ObservableObject {
     }
 
     private func placeCar() {
-        cursor.isHidden = !(screen == .phone && idle && still == nil)
+        let shown = aiming
+        cursor.isHidden = !shown
         cursor.center = middle
+        label.isHidden = !shown || snapped == nil
+        if !label.isHidden { // to the right of the cursor, or to its left when it does not fit
+            let gap: CGFloat = screen == .car ? 30 : 24, size = label.bounds.size
+            var left = middle.x + gap
+            if left + size.width > bounds.width - safeAreaInsets.right - 8 { left = middle.x - gap - size.width }
+            label.frame.origin = CGPoint(x: left.rounded(), y: (middle.y - size.height / 2).rounded())
+        }
         guard let pose = glide.pose, map.style != nil else { return car.isHidden = true }
         let point = map.convert(pose.coordinate.location, toPointTo: self)
         car.isHidden = !bounds.insetBy(dx: -40, dy: -40).contains(point)
@@ -436,6 +459,88 @@ final class GameMapView: UIView, ObservableObject {
     func spot(at place: Coordinate) -> Place {
         let street = road(near: place)
         return Place(name: street.isEmpty ? "Punto en el mapa" : street, detail: "Punto en el mapa", coordinate: place, picture: "mark")
+    }
+
+    // MARK: The cursor sticks to what it stops near
+
+    /// Something the cursor can stick to, and what the box says of it.
+    private struct Catch { var candidate: SnapCandidate, place: Place, label: PlaceLabel }
+
+    /// The cursor is on the screen: on the iPhone, with no trip and nothing framed.
+    private var aiming: Bool { screen == .phone && idle && still == nil }
+
+    /// Sticks the cursor to what is near it, if there is something: when a hand lets go of the map.
+    func snapHere(reach: Double = Snap.phoneReach) {
+        guard aiming, let near = nearest(around: middle, reach: reach) else { return unsnap() }
+        hold(near)
+    }
+
+    /// The cursor lets go of what it was stuck to.
+    func unsnap() {
+        guard snappedKey != nil else { return }
+        snapped = nil
+        snappedKey = nil
+        cursor.image = MarkerArt.cursor
+        label.isHidden = true
+    }
+
+    /// The pictures: the cursor next to the mark of the Popa, and then it sticks to it.
+    func showDemoSnap() {
+        letGo()
+        place(around(Demo.snapNear))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.snapHere() }
+    }
+
+    /// Takes the map to what the cursor sticks to, right under it, and says what it is.
+    private func hold(_ near: Catch) {
+        letGo()
+        if hypot(near.candidate.dx, near.candidate.dy) >= 0.5 {
+            gliding = true
+            // The insets of the cursor's shot: what it sticks to ends in the middle of them, where the cursor is.
+            let camera = map.camera
+            camera.centerCoordinate = near.place.coordinate.location
+            map.setCamera(camera, withDuration: 0.3, animationTimingFunction: CAMediaTimingFunction(name: .easeOut), edgePadding: shot.insets, completionHandler: nil)
+            comeBackLater()
+        }
+        snapped = near.place
+        snappedKey = near.candidate.key
+        cursor.image = MarkerArt.cursorHeld
+        label.show(near.label)
+        placeCar()
+        Diagnostics.log("SNAP \(screen) \(near.candidate.layer)")
+    }
+
+    /// What there is to stick to around a point of the screen: ours before the map's icons, and those before its dots,
+    /// the nearest of each. What has no words for the box does not count.
+    private func nearest(around point: CGPoint, reach: Double, leaving: String? = nil) -> Catch? {
+        let side = CGFloat(reach)
+        let area = convert(CGRect(x: point.x - side, y: point.y - side, width: 2 * side, height: 2 * side), to: map)
+        var all: [Catch] = []
+        func add(_ key: String, _ layer: SnapLayer, _ place: Place, _ label: PlaceLabel?) {
+            guard let label else { return }
+            let spot = map.convert(place.coordinate.location, toPointTo: self)
+            all.append(Catch(candidate: SnapCandidate(key: key, layer: layer, dx: Double(spot.x - point.x), dy: Double(spot.y - point.y)), place: place, label: label))
+        }
+        let ours = marks
+        for feature in map.visibleFeatures(in: area, styleLayerIdentifiers: ["marks"]) {
+            guard let id = feature.attribute(forKey: "id") as? String, let place = ours.first(where: { $0.id.uuidString == id }) else { continue }
+            let picture = feature.attribute(forKey: "picture") as? String ?? place.picture
+            add("ours \(id)", .ours, place, PlaceWords.label(name: place.name, kind: PlaceWords.kind(picture: picture)))
+        }
+        for (name, layer) in [("places", SnapLayer.map), ("dots", SnapLayer.dots)] {
+            for feature in map.visibleFeatures(in: area, styleLayerIdentifiers: [name]) {
+                let tileClass = feature.attribute(forKey: "class") as? String ?? "", called = Self.name(of: feature) ?? ""
+                let coordinate = Coordinate(feature.coordinate), drawn = Place(name: called, tileClass: tileClass, coordinate: coordinate)
+                let kind = layer == .map ? PlaceWords.kind(picture: drawn.picture) : PlaceWords.kind(tileClass: tileClass)
+                guard let words = PlaceWords.label(name: called, kind: kind) else { continue }
+                // With no name of its own, it is called what it is.
+                let place = called.isEmpty ? Place(name: words.title, tileClass: tileClass, coordinate: coordinate) : drawn
+                let key = "\(name) \(tileClass) \(words.title) " + String(format: "%.5f %.5f", coordinate.latitude, coordinate.longitude)
+                add(key, layer, place, words)
+            }
+        }
+        guard let pick = Snap.pick(all.map(\.candidate), reach: reach, leaving: leaving) else { return nil }
+        return all.first { $0.candidate == pick }
     }
 
     // MARK: What is drawn on the map
@@ -548,7 +653,12 @@ extension GameMapView: @preconcurrency MLNMapViewDelegate {
     }
 
     func mapViewDidFinishRenderingMap(_ mapView: MLNMapView, fullyRendered: Bool) {
-        if fullyRendered { Diagnostics.log("MAP \(screen) drawn") }
+        guard fullyRendered else { return }
+        Diagnostics.log("MAP \(screen) drawn")
+        if screen == .phone, Demo.stage == "snap", !showedDemo {
+            showedDemo = true
+            showDemoSnap()
+        }
     }
 
     func mapViewDidFailLoadingMap(_ mapView: MLNMapView, withError error: Error) {
@@ -556,7 +666,12 @@ extension GameMapView: @preconcurrency MLNMapViewDelegate {
     }
 
     func mapView(_ mapView: MLNMapView, regionWillChangeWith reason: MLNCameraChangeReason, animated: Bool) {
-        if Self.isTouch(reason) { letGo() }
+        if Self.isTouch(reason) {
+            gliding = false
+            letGo()
+        }
+        // Anything but the way to what it sticks to takes the cursor off it.
+        if !gliding { unsnap() }
     }
 
     func mapView(_ mapView: MLNMapView, regionIsChangingWith reason: MLNCameraChangeReason) {
@@ -564,10 +679,15 @@ extension GameMapView: @preconcurrency MLNMapViewDelegate {
     }
 
     func mapView(_ mapView: MLNMapView, regionDidChangeWith reason: MLNCameraChangeReason, animated: Bool) {
-        guard Self.isTouch(reason) else { return }
+        let touch = Self.isTouch(reason)
+        // What it glided counts as a touch for the street, but it does not stick again.
+        guard touch || gliding else { return }
+        gliding = false
         comeBackLater()
         streetPlace = nil
         wake()
+        // After this call, so that the map no longer counts the hand in the reason of the next move.
+        if touch, screen == .phone { DispatchQueue.main.async { [weak self] in self?.snapHere() } }
     }
 
     private static func isTouch(_ reason: MLNCameraChangeReason) -> Bool {
