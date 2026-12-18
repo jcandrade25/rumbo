@@ -51,4 +51,12 @@ public enum Snap {
     public static func labelRoom(cursor: Double, gap: Double, edge: Double) -> Double {
         max(edge - 8 - (cursor + gap), 0)
     }
+
+    /// How far from the cursor the box goes in the car, across and down. While the knob moves the map, CarPlay draws a round
+    /// arrow in the middle of each side, the right one on the cursor's height and the bottom one under it: the box goes past
+    /// both. They are 35 points across on a car 240 points high (800 x 480 pixels, two to a point), and taken to be as big
+    /// on the glass on a car with more points.
+    public static func carLabelGap(height: Double) -> Double {
+        max(24, (height / 10).rounded())
+    }
 }

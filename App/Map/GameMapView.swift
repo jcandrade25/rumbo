@@ -90,7 +90,7 @@ final class GameMapView: UIView, ObservableObject {
         dark = Preferences.isDark(screen: .dark)
         let frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         map = MLNMapView(frame: frame, styleJSON: GameMapView.style(dark: dark))
-        label = SnapLabel(large: screen == .car)
+        label = SnapLabel()
         super.init(frame: frame)
         map.delegate = self
         map.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -383,10 +383,17 @@ final class GameMapView: UIView, ObservableObject {
         cursor.isHidden = !shown
         cursor.center = middle
         label.isHidden = !shown || snapped == nil
-        if !label.isHidden { // to the right of the cursor, as wide as there is room: a long name takes a second line
-            let gap: CGFloat = screen == .car ? 30 : 24
+        if !label.isHidden {
+            // On the phone, to the right of the cursor and on its height. In the car, below and to the right, out of the
+            // arrows CarPlay draws in the middle of each side while the knob moves the map. As wide as there is room: a long
+            // name takes a second line. Big letters only on a car wide in points: on one of 800 x 480 pixels at two to a
+            // point, the phone's are already twice as big on the glass.
+            let inCar = screen == .car
+            let gap = inCar ? CGFloat(Snap.carLabelGap(height: Double(bounds.height))) : 24
+            label.large = inCar && bounds.width >= 600
             label.fit(room: CGFloat(Snap.labelRoom(cursor: Double(middle.x), gap: Double(gap), edge: Double(bounds.width - safeAreaInsets.right))))
-            label.frame.origin = CGPoint(x: (middle.x + gap).rounded(), y: (middle.y - label.bounds.height / 2).rounded())
+            let top = inCar ? middle.y + gap : middle.y - label.bounds.height / 2
+            label.frame.origin = CGPoint(x: (middle.x + gap).rounded(), y: top.rounded())
         }
         guard let pose = glide.pose, map.style != nil else { return car.isHidden = true }
         let point = map.convert(pose.coordinate.location, toPointTo: self)
