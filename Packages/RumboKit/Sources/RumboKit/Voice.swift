@@ -6,6 +6,8 @@ public struct VoicePlanner: Sendable {
         public enum Moment: Sendable { case early, soon, now, after }
         public var moment: Moment
         public var text: String
+        /// The line of a voice of the game that says the same: only the last call of a turn has one.
+        public var voiceLine: VoiceLine? = nil
     }
 
     private var said: Set<String> = []
@@ -31,7 +33,7 @@ public struct VoicePlanner: Sendable {
             // Whatever was left to say about this turn is late now.
             said.formUnion(["\(index)e", "\(index)s", "\(index)a"])
             guard said.insert("\(index)n").inserted else { return nil }
-            return Call(moment: .now, text: here.said + then(after: index, in: route))
+            return Call(moment: .now, text: here.said + then(after: index, in: route), voiceLine: here.voiceLine)
         }
         if Self.soon.contains(d), said.insert("\(index)s").inserted {
             said.formUnion(["\(index)e", "\(index)a"])
