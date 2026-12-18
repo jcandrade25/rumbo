@@ -27,6 +27,14 @@ final class GameMapView: UIView, ObservableObject {
     @Published private(set) var snapped: Place?
     /// Which one it is, to know when it changes.
     private(set) var snappedKey: String?
+    /// «Mover» is open in the car: the cursor is out. Closing it lets go of what it was stuck to.
+    var browsing = false {
+        didSet {
+            if !browsing { unsnap() }
+            placeCar()
+            wake()
+        }
+    }
     /// Whether the screen it is on looks light or dark.
     var screenStyle = UIUserInterfaceStyle.dark { didSet { refreshLook() } }
 
@@ -466,8 +474,8 @@ final class GameMapView: UIView, ObservableObject {
     /// Something the cursor can stick to, and what the box says of it.
     private struct Catch { var candidate: SnapCandidate, place: Place, label: PlaceLabel }
 
-    /// The cursor is on the screen: on the iPhone, with no trip and nothing framed.
-    private var aiming: Bool { screen == .phone && idle && still == nil }
+    /// The cursor is on the screen: with no trip and nothing framed, on the iPhone, and in the car while «Mover» is open.
+    private var aiming: Bool { idle && still == nil && (screen == .phone || browsing) }
 
     /// Sticks the cursor to what is near it, if there is something: when a hand lets go of the map.
     func snapHere(reach: Double = Snap.phoneReach) {
@@ -484,6 +492,19 @@ final class GameMapView: UIView, ObservableObject {
         label.isHidden = true
     }
 
+    /// A step of the knob: the map moves `move`, or to the nearest icon within half of it, so that none is left hidden
+    /// between two steps. The one it was stuck to does not count.
+    func step(by move: CGVector) {
+        let target = CGPoint(x: middle.x + move.dx, y: middle.y + move.dy)
+        if aiming, let near = nearest(around: target, reach: Double(hypot(move.dx, move.dy)) / 2, leaving: snappedKey) {
+            hold(near)
+        } else {
+            unsnap()
+            gliding = true
+            pan(by: move, animated: true)
+        }
+    }
+
     /// The pictures: the cursor next to the mark of the Popa, and then it sticks to it.
     func showDemoSnap() {
         letGo()
@@ -494,7 +515,8 @@ final class GameMapView: UIView, ObservableObject {
     /// Takes the map to what the cursor sticks to, right under it, and says what it is.
     private func hold(_ near: Catch) {
         letGo()
-        if hypot(near.candidate.dx, near.candidate.dy) >= 0.5 {
+        let spot = map.convert(near.place.coordinate.location, toPointTo: self)
+        if hypot(spot.x - middle.x, spot.y - middle.y) >= 0.5 { // a step of the knob looks around another point
             gliding = true
             // The insets of the cursor's shot: what it sticks to ends in the middle of them, where the cursor is.
             let camera = map.camera

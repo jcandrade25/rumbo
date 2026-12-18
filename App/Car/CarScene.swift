@@ -54,6 +54,7 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         guard let map else { return }
         store.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.refresh() }.store(in: &subscriptions)
         map.$following.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.setButtons() }.store(in: &subscriptions)
+        map.$snapped.map { $0?.id }.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.setButtons() }.store(in: &subscriptions)
         refresh()
         Demo.shared.carReady(self)
     }
@@ -101,7 +102,8 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
 
     private func setButtons() {
         guard let base, let map else { return }
-        let rehearsed = store.trip?.rehearsed, now = "\(panning) \(leaving) \(String(describing: rehearsed)) \(store.muted) \(map.following)"
+        let rehearsed = store.trip?.rehearsed, snapped = map.snapped
+        let now = "\(panning) \(leaving) \(String(describing: rehearsed)) \(store.muted) \(map.following) \(snapped?.id.uuidString ?? "")"
         guard now != shown.buttons else { return }
         shown.buttons = now
 
@@ -115,7 +117,8 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         }
         if panning {
             base.leadingNavigationBarButtons = [word("Listo") { $0.base?.dismissPanningInterface(animated: true) }]
-            base.trailingNavigationBarButtons = []
+            // Stuck to a place: the way there.
+            base.trailingNavigationBarButtons = snapped == nil ? [] : [word("Ir") { $0.goToSnapped() }]
             return
         }
         if leaving {
@@ -304,6 +307,13 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         store.plan(to: place)
     }
 
+    /// «Ir» with the cursor stuck to a place: «Mover» closes and the way there comes, as from the places.
+    private func goToSnapped() {
+        guard let place = map?.snapped else { return }
+        base?.dismissPanningInterface(animated: true)
+        go(to: place)
+    }
+
     private func item(_ place: Place) -> CPListItem {
         let away = store.fix.map { Words.distance(Geometry.distance($0.coordinate, place.coordinate)) }
         let detail = [away ?? "", place.detail].filter { !$0.isEmpty }.joined(separator: " · ")
@@ -374,6 +384,13 @@ final class CarScene: UIResponder, CPTemplateApplicationSceneDelegate {
         case "places": showPlaces()
         case "fuel", "sea": Task { await showNearby(.fuel) }
         case "search": showSearch()
+        case "snap":
+            base?.showPanningInterface(animated: true)
+            // «Mover» may change what the map leaves free, and that frames the car again: the cursor goes after it.
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1.5))
+                self?.map?.showDemoSnap()
+            }
         default: break
         }
     }
@@ -422,11 +439,13 @@ extension CarScene: CPMapTemplateDelegate {
     // With the knob.
     func mapTemplateDidShowPanningInterface(_ mapTemplate: CPMapTemplate) {
         panning = true
+        map?.browsing = true
         setButtons()
     }
 
     func mapTemplateDidDismissPanningInterface(_ mapTemplate: CPMapTemplate) {
         panning = false
+        map?.browsing = false
         setButtons()
     }
 
@@ -437,13 +456,17 @@ extension CarScene: CPMapTemplateDelegate {
         if direction.contains(.right) { move.dx += map.bounds.width / 3 }
         if direction.contains(.up) { move.dy -= map.bounds.height / 3 }
         if direction.contains(.down) { move.dy += map.bounds.height / 3 }
-        map.pan(by: move, animated: true)
+        map.step(by: move)
     }
 
     // With a finger. CarPlay tells how far it went since the last time, whatever the word translation says.
+    func mapTemplateDidBeginPanGesture(_ mapTemplate: CPMapTemplate) { map?.unsnap() }
+
     func mapTemplate(_ mapTemplate: CPMapTemplate, didUpdatePanGestureWithTranslation translation: CGPoint, velocity: CGPoint) {
         map?.pan(by: CGVector(dx: -translation.x, dy: -translation.y), animated: false)
     }
+
+    func mapTemplate(_ mapTemplate: CPMapTemplate, didEndPanGestureWithVelocity velocity: CGPoint) { map?.snapHere() }
 
     // Two quick touches come as a zoom that did not begin, and without the place where they were.
     func mapTemplateDidBeginZoomGesture(_ mapTemplate: CPMapTemplate) { pinching = true }
