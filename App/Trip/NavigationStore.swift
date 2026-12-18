@@ -169,7 +169,11 @@ final class NavigationStore: ObservableObject {
         arrived = nil
         trip = Trip(place: offer.place, rehearsed: rehearsed, guidance: Guidance(route: route, heading: course), parking: Parking(at: now))
         PlaceStore.shared.save(offer.place, as: .recent)
-        VoicePlayer.shared.say("\(offer.place.name), \(Words.spoken(time: route.time))", after: "start")
+        if VoicePlayer.shared.speaksLines {
+            VoicePlayer.shared.line(.start, after: "start")
+        } else {
+            VoicePlayer.shared.say("\(offer.place.name), \(Words.spoken(time: route.time))", after: "start")
+        }
         if Demo.stage != nil {
             let road = Demo.shared.road(for: chosen, of: offer.routes)
             location.drive(road, from: Demo.shared.start(on: road, for: chosen), speed: Demo.shared.speed)
@@ -292,7 +296,12 @@ final class NavigationStore: ObservableObject {
                 Diagnostics.log("TURN \(progress.step ?? -1) of \(trip.route.steps.count) in \(Int(progress.toStep)) m, gps \(Int(fix.accuracy)) m")
             }
             if let call = trip.planner.call(route: trip.route, progress: progress, speed: fix.speed) {
-                VoicePlayer.shared.say(call.text, after: call.moment == .now ? "turn" : nil, urgent: call.moment == .now)
+                let voice = VoicePlayer.shared
+                if !voice.speaksLines {
+                    voice.say(call.text, after: call.moment == .now ? "turn" : nil, urgent: call.moment == .now)
+                } else if call.moment == .now { // a voice of the game only says the turn itself; a roundabout, only its sound
+                    if let line = call.voiceLine { voice.line(line, after: "turn", urgent: true) } else { voice.play("turn") }
+                }
             }
         }
         self.trip = trip
@@ -300,7 +309,9 @@ final class NavigationStore: ObservableObject {
 
     /// `tells` is false when the car goes on losing its route: once is enough to know.
     private func reroute(to place: Place, from fix: Fix, tells: Bool) {
-        if tells { VoicePlayer.shared.play("reroute") }
+        if tells {
+            if VoicePlayer.shared.speaksLines { VoicePlayer.shared.line(.wrongway, after: "reroute") } else { VoicePlayer.shared.play("reroute") }
+        }
         detour?.cancel()
         detour = Task {
             do {
@@ -316,7 +327,8 @@ final class NavigationStore: ObservableObject {
                 guard tells else { return }
                 let title = Failure(error).title, detail = trip.meanwhile
                 tell(title, detail)
-                VoicePlayer.shared.say("\(title). \(detail)") // nobody may be looking
+                // Nobody may be looking. A voice of the game has no line for it: it stays on the screen.
+                if !VoicePlayer.shared.speaksLines { VoicePlayer.shared.say("\(title). \(detail)") }
             }
         }
     }
@@ -324,7 +336,7 @@ final class NavigationStore: ObservableObject {
     private func arrive(at place: Place) {
         end()
         arrived = place
-        VoicePlayer.shared.say("Llegaste", after: "arrive")
+        if VoicePlayer.shared.speaksLines { VoicePlayer.shared.line(.arrive, after: "arrive") } else { VoicePlayer.shared.say("Llegaste", after: "arrive") }
         Diagnostics.log("ARRIVED")
     }
 }

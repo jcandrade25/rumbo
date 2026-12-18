@@ -1,3 +1,4 @@
+import RumboKit
 import UIKit
 
 /// What is chosen in Ajustes. Everything stays on the iPhone.
@@ -35,6 +36,12 @@ enum Preferences {
     static var avoidsHighways: Bool {
         get { defaults.bool(forKey: "avoidsHighways") }
         set { defaults.set(newValue, forKey: "avoidsHighways") }
+    }
+    /// Who says the turns: one of the voices of the game this copy has, or "" for Siri. A voice that is no longer there
+    /// gives its place to the first one there is.
+    static var voice: String {
+        get { VoiceChoice.resolve(stored: defaults.string(forKey: "voice"), available: VoiceBook.voices.map(\.id)) }
+        set { defaults.set(newValue, forKey: "voice") }
     }
     /// The trip drives itself, to see and hear one without moving.
     static var rehearses: Bool {

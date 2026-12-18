@@ -1,5 +1,6 @@
 import AudioToolbox
 import AVFoundation
+import RumboKit
 import UIKit
 
 /// Speaks the directions over the music. It holds the sound only while it speaks, so the music comes back by itself.
@@ -14,6 +15,10 @@ final class VoicePlayer: NSObject, @unchecked Sendable {
     private let session = AVAudioSession.sharedInstance()
     private var chime: AVAudioPlayer? // only while it rings
     private var pending: [String] = []
+    /// A line of the game to play once the sound before it ends.
+    private var pendingClip: URL?
+    /// Which clip of each moment comes next. Unlike the rest, only used on the main thread, where the lines are asked for.
+    private var deck = LineDeck()
     private lazy var mouth: AVSpeechSynthesizer = {
         let mouth = AVSpeechSynthesizer()
         mouth.delegate = self
@@ -44,6 +49,17 @@ final class VoicePlayer: NSObject, @unchecked Sendable {
         guard !Preferences.muted else { return }
         Diagnostics.log("VOICE \(urgent ? "now" : "next") (\(text.count) letters)")
         inTime { $0.speak(text, after: sound, urgent: urgent) }
+    }
+
+    /// Whether a voice of the game says the turns instead of Siri.
+    var speaksLines: Bool { !Preferences.voice.isEmpty }
+
+    /// A line of the voice of the game for that moment. `sound` goes first; `urgent` cuts off whatever is being said.
+    func line(_ line: VoiceLine, after sound: String?, urgent: Bool = false) {
+        guard !Preferences.muted else { return }
+        let voice = Preferences.voice, clip = VoiceBook.clip(line, of: voice, deck: &deck)
+        Diagnostics.log("VOICE line \(line.rawValue) (\(voice))\(clip == nil ? " none" : "")")
+        inTime { $0.play(clip: clip, after: sound, urgent: urgent) }
     }
 
     /// Only a sound.
@@ -84,6 +100,19 @@ final class VoicePlayer: NSObject, @unchecked Sendable {
         if chime == nil { speakPending() }
     }
 
+    private func play(clip: URL?, after sound: String?, urgent: Bool) {
+        // During a call or while Siri speaks, only the sound; while Siri listens, nothing.
+        guard session.promptStyle == .normal else {
+            if let sound { self.sound(sound) }
+            return
+        }
+        if urgent { hush() }
+        guard take() else { return }
+        pendingClip = clip
+        if let sound, !mouth.isSpeaking, ring(sound) { return }
+        settle()
+    }
+
     private func sound(_ name: String) {
         guard session.promptStyle != .none, take() else { return }
         if !ring(name) { release() }
@@ -91,13 +120,19 @@ final class VoicePlayer: NSObject, @unchecked Sendable {
 
     private func hush() {
         pending = []
+        pendingClip = nil
         chime?.stop()
         chime = nil
         if mouth.isSpeaking { mouth.stopSpeaking(at: .immediate) }
     }
 
     private func ring(_ sound: String) -> Bool {
-        guard let file = Theme.file("sounds/\(sound).wav"), let player = try? AVAudioPlayer(contentsOf: file), player.play() else { return false }
+        guard let file = Theme.file("sounds/\(sound).wav") else { return false }
+        return ring(file: file)
+    }
+
+    private func ring(file: URL) -> Bool {
+        guard let player = try? AVAudioPlayer(contentsOf: file), player.play() else { return false }
         chime = player
         // By its length: the player gives its own notice of the end only to a thread that waits for it, and this one does not.
         queue.asyncAfter(deadline: .now() + player.duration + 0.1) { [self] in
@@ -135,6 +170,10 @@ final class VoicePlayer: NSObject, @unchecked Sendable {
 
     private func settle() {
         guard chime == nil else { return }
+        if let clip = pendingClip {
+            pendingClip = nil
+            if ring(file: clip) { return }
+        }
         if pending.isEmpty { release() } else { speakPending() }
     }
 }

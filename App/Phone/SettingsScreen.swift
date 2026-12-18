@@ -7,27 +7,19 @@ struct SettingsScreen: View {
     @State private var tolls = Preferences.avoidsTolls
     @State private var highways = Preferences.avoidsHighways
     @State private var rehearses = Preferences.rehearses
+    @State private var voice = VoiceBook.choices.first(where: { $0.id == Preferences.voice }) ?? VoiceBook.choices[0]
 
     var body: some View {
         Title("MAPA")
-        HStack(spacing: 8) {
-            ForEach(Preferences.Look.allCases, id: \.self) { option in
-                Button {
-                    Touch.play("select")
-                    look = option
-                    Preferences.look = option
-                } label: {
-                    Text(option.title).font(Theme.font(.bold, 16)).foregroundStyle(look == option ? Color(0x15161D) : Color.bright)
-                        .frame(maxWidth: .infinity, minHeight: 46)
-                        .background(look == option ? Color.white : Color.navy, in: RoundedRectangle(cornerRadius: 9))
-                }
-                .buttonStyle(Push())
-                .accessibilityAddTraits(look == option ? .isSelected : [])
-            }
-        }
+        Options(all: Preferences.Look.allCases, title: \.title, chosen: Binding(get: { look }, set: { look = $0; Preferences.look = $0 }))
         Title("SONIDO")
         Switch(title: "Voz durante el viaje", detail: "Se oye encima de la música", on: Binding(get: { !store.muted }, set: { _ in store.toggleVoice() }))
         Switch(title: "Sonidos del menú", detail: "", on: Binding(get: { !quiet }, set: { quiet = !$0; Preferences.quietTouches = !$0 }))
+        // Only a copy with voices of its own has something to choose here.
+        if !VoiceBook.voices.isEmpty {
+            Title("VOZ")
+            Options(all: VoiceBook.choices, title: \.name, chosen: Binding(get: { voice }, set: { voice = $0; Preferences.voice = $0.id }))
+        }
         Title("RUTAS")
         Switch(title: "Evitar peajes", detail: "", on: Binding(get: { tolls }, set: { tolls = $0; Preferences.avoidsTolls = $0 }))
         Switch(title: "Evitar autopistas", detail: "", on: Binding(get: { highways }, set: { highways = $0; Preferences.avoidsHighways = $0 }))

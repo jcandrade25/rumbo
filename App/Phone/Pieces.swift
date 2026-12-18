@@ -132,6 +132,31 @@ struct PlaceRow: View {
     }
 }
 
+/// A few options side by side, one of them chosen.
+struct Options<Option: Hashable>: View {
+    var all: [Option]
+    var title: (Option) -> String
+    var colour = Color.navy
+    @Binding var chosen: Option
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(all, id: \.self) { option in
+                Button {
+                    Touch.play("select")
+                    chosen = option
+                } label: {
+                    Text(title(option)).font(Theme.font(.bold, 16)).foregroundStyle(chosen == option ? Color(0x15161D) : Color.bright)
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .background(chosen == option ? Color.white : colour, in: RoundedRectangle(cornerRadius: 9))
+                }
+                .buttonStyle(Push())
+                .accessibilityAddTraits(chosen == option ? .isSelected : [])
+            }
+        }
+    }
+}
+
 struct Title: View {
     var text: String
 
