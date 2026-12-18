@@ -15,8 +15,9 @@ final class VoicePlayer: NSObject, @unchecked Sendable {
     private let session = AVAudioSession.sharedInstance()
     private var chime: AVAudioPlayer? // only while it rings
     private var pending: [String] = []
-    /// A line of the game to play once the sound before it ends.
-    private var pendingClip: URL?
+    /// The files of the lines of the game, its sound and then its clip, one at a time; and the one that sounds.
+    private var lines = LineQueue<URL>()
+    private var linePlayer: AVAudioPlayer?
     /// Which clip of each moment comes next. Unlike the rest, only used on the main thread, where the lines are asked for.
     private var deck = LineDeck()
     private lazy var mouth: AVSpeechSynthesizer = {
@@ -108,9 +109,24 @@ final class VoicePlayer: NSObject, @unchecked Sendable {
         }
         if urgent { hush() }
         guard take() else { return }
-        pendingClip = clip
-        if let sound, !mouth.isSpeaking, ring(sound) { return }
-        settle()
+        let files = [sound.flatMap { Theme.file("sounds/\($0).wav") }, clip].compactMap { $0 }
+        // A line that comes while another sounds waits for it: two never sound at once, and none is lost.
+        if let first = lines.add(files, urgent: urgent) { start(first) } else if lines.isIdle { release() }
+    }
+
+    /// One file of the lines; when it ends, or if it cannot play, the next one, and after the last the music comes back.
+    private func start(_ file: URL) {
+        guard let player = try? AVAudioPlayer(contentsOf: file), player.play() else { return next() }
+        linePlayer = player
+        queue.asyncAfter(deadline: .now() + player.duration + 0.1) { [self] in
+            guard linePlayer === player else { return }
+            next()
+        }
+    }
+
+    private func next() {
+        linePlayer = nil
+        if let file = lines.ended() { start(file) } else { release() }
     }
 
     private func sound(_ name: String) {
@@ -120,19 +136,16 @@ final class VoicePlayer: NSObject, @unchecked Sendable {
 
     private func hush() {
         pending = []
-        pendingClip = nil
+        lines.clear()
+        linePlayer?.stop()
+        linePlayer = nil
         chime?.stop()
         chime = nil
         if mouth.isSpeaking { mouth.stopSpeaking(at: .immediate) }
     }
 
     private func ring(_ sound: String) -> Bool {
-        guard let file = Theme.file("sounds/\(sound).wav") else { return false }
-        return ring(file: file)
-    }
-
-    private func ring(file: URL) -> Bool {
-        guard let player = try? AVAudioPlayer(contentsOf: file), player.play() else { return false }
+        guard let file = Theme.file("sounds/\(sound).wav"), let player = try? AVAudioPlayer(contentsOf: file), player.play() else { return false }
         chime = player
         // By its length: the player gives its own notice of the end only to a thread that waits for it, and this one does not.
         queue.asyncAfter(deadline: .now() + player.duration + 0.1) { [self] in
@@ -164,16 +177,12 @@ final class VoicePlayer: NSObject, @unchecked Sendable {
     }
 
     private func release() {
-        guard !mouth.isSpeaking, chime == nil, pending.isEmpty else { return }
+        guard !mouth.isSpeaking, chime == nil, linePlayer == nil, lines.isIdle, pending.isEmpty else { return }
         try? session.setActive(false, options: .notifyOthersOnDeactivation)
     }
 
     private func settle() {
         guard chime == nil else { return }
-        if let clip = pendingClip {
-            pendingClip = nil
-            if ring(file: clip) { return }
-        }
         if pending.isEmpty { release() } else { speakPending() }
     }
 }

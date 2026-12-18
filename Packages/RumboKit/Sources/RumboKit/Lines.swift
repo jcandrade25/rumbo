@@ -50,6 +50,41 @@ public struct LineDeck: Sendable {
     }
 }
 
+/// The order in which a voice of the game plays its files: each line is its sound and then its clip, one file at a time,
+/// never two at once. A line that comes while another sounds waits its turn; an urgent one cuts what sounds and what waits.
+public struct LineQueue<File: Equatable & Sendable>: Sendable {
+    public private(set) var playing: File?
+    private var waiting: [File] = []
+
+    public init() {}
+
+    public var isIdle: Bool { playing == nil && waiting.isEmpty }
+
+    /// A line comes: the file to start now, if one has to start. With `urgent`, whatever sounded is to be stopped.
+    public mutating func add(_ files: [File], urgent: Bool) -> File? {
+        if urgent { clear() }
+        waiting += files
+        return playing == nil ? advance() : nil
+    }
+
+    /// The file that was playing ended, or could not play: the next one to start, if any.
+    public mutating func ended() -> File? {
+        playing = nil
+        return advance()
+    }
+
+    public mutating func clear() {
+        playing = nil
+        waiting = []
+    }
+
+    private mutating func advance() -> File? {
+        guard !waiting.isEmpty else { return nil }
+        playing = waiting.removeFirst()
+        return playing
+    }
+}
+
 /// Which voice speaks: the name of one of the voices this copy of the app has, or "" for Siri.
 public enum VoiceChoice {
     /// "" is Siri. The stored one if this copy has it, else the first voice it has, else Siri.
